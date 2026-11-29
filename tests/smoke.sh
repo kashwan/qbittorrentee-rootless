@@ -266,9 +266,27 @@ if wait_healthy qbt-smoke-d; then
 	pass "容器在非默认端口上进入 healthy"
 
 	# 直接在宿主的挂载目录里读配置，避免在 sh -c 里嵌套转义
-	conf_port="$(sed -n 's/^WebUI\\Port=//p' \
-		"${WORK}/d/config/qBittorrent/config/qBittorrent.conf" 2>/dev/null \
-		| head -1 | tr -d '\r\n')"
+	conf_port="$(
+		awk '
+			/^[[:space:]]*\[WebUI\][[:space:]]*$/ { in_webui = 1; next }
+			/^[[:space:]]*\[/ { in_webui = 0 }
+			in_webui && /^[[:space:]]*Port[[:space:]]*=[[:space:]]*[0-9]/ {
+				v = $0
+				sub(/^[^=]*=[[:space:]]*/, "", v)
+				sub(/[^0-9].*$/, "", v)
+				if (new_port == "") new_port = v
+				next
+			}
+			/^[[:space:]]*WebUI\\Port[[:space:]]*=[[:space:]]*[0-9]/ {
+				v = $0
+				sub(/^[^=]*=[[:space:]]*/, "", v)
+				sub(/[^0-9].*$/, "", v)
+				if (legacy_port == "") legacy_port = v
+			}
+			END { print (new_port != "" ? new_port : legacy_port) }
+		' "${WORK}/d/config/qBittorrent/config/qBittorrent.conf" 2>/dev/null \
+		| tr -d '\r\n'
+	)"
 	chk "配置文件里的 WebUI 端口" "${conf_port}" "${WEBUI_PORT_D}"
 	chk "WebUI HTTP 状态（宿主映射端口）" "$(http_code "${PORT_D}")" "200"
 

@@ -22,7 +22,7 @@
 # =============================================================================
 
 ARG ALPINE_VERSION=3.22
-ARG QBITTORRENT_VERSION=5.2.4.10
+ARG QBITTORRENT_VERSION=5.3.1.10
 ARG S6_OVERLAY_VERSION=3.2.3.2
 
 # -----------------------------------------------------------------------------
@@ -118,7 +118,7 @@ RUN set -eux; \
       arm64) s6_arch=aarch64 ;; \
       *) echo "ERROR: 不支持的架构 '${TARGETARCH}'（仅 linux/amd64 / linux/arm64）" >&2; exit 1 ;; \
     esac; \
-    apk add --no-cache curl xz; \
+    apk add --no-cache --virtual .s6-download-deps curl xz; \
     base="https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}"; \
     mkdir -p /tmp/s6; \
     for f in "s6-overlay-noarch.tar.xz" \
@@ -135,7 +135,7 @@ RUN set -eux; \
       tar -C / -Jxpf "/tmp/s6/${f}"; \
     done; \
     rm -rf /tmp/s6; \
-    apk del --no-network curl xz; \
+    apk del --no-network .s6-download-deps; \
     test -x /init
 
 # --- 运行账号（默认 1000:1000，运行时按 PUID/PGID 复用或新建）--------------

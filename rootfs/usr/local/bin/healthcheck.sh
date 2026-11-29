@@ -3,7 +3,7 @@
 #  healthcheck.sh · 容器健康检查
 #
 #  端口候选（按优先级，逐个探测，任一通过即健康）：
-#      HEALTHCHECK_PORT  →  WEBUI_PORT  →  qBittorrent.conf 里的 WebUI\Port  →  8080
+#      HEALTHCHECK_PORT  →  WEBUI_PORT  →  qBittorrent.conf 里的 WebUI 端口  →  8080
 #
 #  为什么不能只看 WEBUI_PORT：用户在 WebUI 里把端口改成 9090、而 compose 里
 #  还留着 WEBUI_PORT=8080 时，只读环境变量会让容器被误判 unhealthy。
@@ -21,12 +21,28 @@ set -u
 
 CONFIG_DIR="${CONFIG_DIR:-/config}"
 
-# 从配置文件里取 WebUI\Port（qBittorrent 用反斜杠分组）
+# 从配置文件里取 WebUI 端口（兼容旧的 WebUI\Port 与新的 [WebUI] Port）
 conf_ports() {
 	for f in "${CONFIG_DIR}/qBittorrent/config/qBittorrent.conf" \
 	         "${CONFIG_DIR}/qBittorrent/qBittorrent.conf"; do
 		[ -r "${f}" ] || continue
-		sed -n 's/^[[:space:]]*WebUI\\Port[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "${f}" | tail -1
+		awk '
+			/^[[:space:]]*\[WebUI\][[:space:]]*$/ { in_webui = 1; next }
+			/^[[:space:]]*\[/ { in_webui = 0 }
+			in_webui && /^[[:space:]]*Port[[:space:]]*=[[:space:]]*[0-9]/ {
+				v = $0
+				sub(/^[^=]*=[[:space:]]*/, "", v)
+				sub(/[^0-9].*$/, "", v)
+				print v
+				next
+			}
+			/^[[:space:]]*WebUI\\Port[[:space:]]*=[[:space:]]*[0-9]/ {
+				v = $0
+				sub(/^[^=]*=[[:space:]]*/, "", v)
+				sub(/[^0-9].*$/, "", v)
+				print v
+			}
+		' "${f}"
 	done
 }
 

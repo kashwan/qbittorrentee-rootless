@@ -90,9 +90,9 @@ systemctl --user status qbittorrentee
 
 | 标签 | 含义 |
 |---|---|
-| `5.2.4.10` | 不可变，与上游 release 严格一致 |
+| `5.3.1.10` | 不可变，与上游 release 严格一致 |
 | `sha-abc1234` | 不可变，对应本仓库某次提交 |
-| `5.2` / `5` | 该主/次版本线的最新 |
+| `5.3` / `5` | 该主/次版本线的最新 |
 | `latest` | 最新**通过冒烟测试**的稳定版 |
 | `edge` | `main` 分支最新构建（可能未充分验证） |
 
@@ -100,7 +100,7 @@ systemctl --user status qbittorrentee
 `podman pull` / `docker pull` 无需登录。
 
 每个上游版本还会在 [Releases](https://github.com/kashwan/qbittorrentee-rootless/releases)
-建一个同号发布（tag 就是 `5.2.4.10`），想看「上游什么时候发了新版」盯那里即可。
+建一个同号发布（tag 就是 `5.3.1.10`），想看「上游什么时候发了新版」盯那里即可。
 
 ---
 
