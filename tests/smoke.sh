@@ -11,6 +11,7 @@
 #    B PUID/PGID 自定义              → 进程 uid=1234 gid=2345，配置文件属主同步
 #    C 非 root 启动（--user + tmpfs）→ 不崩溃、明确告警（尽力而为，失败只记 WARN）
 #    D 自定义 WEBUI_PORT=8090        → 配置里写入新端口，healthcheck 跟随，宿主端口 200
+#    E 未勾选 incomplete 路径       → 首次启动与重启都不在宿主机创建 incomplete
 # =============================================================================
 
 set -Eeuo pipefail
@@ -42,7 +43,7 @@ chk() { # 描述 实际 期望
 #   每一道都是 `|| true`，函数最终返回进入时的状态码，清理成败与测试结论无关。
 cleanup() {
 	local rc=$?
-	for c in qbt-smoke-a qbt-smoke-b qbt-smoke-c qbt-smoke-d; do
+	for c in qbt-smoke-a qbt-smoke-b qbt-smoke-c qbt-smoke-d qbt-smoke-e; do
 		"${RUNTIME}" rm -f "$c" >/dev/null 2>&1 || true
 	done
 
@@ -301,6 +302,51 @@ else
 fi
 
 "${RUNTIME}" rm -f qbt-smoke-d >/dev/null 2>&1 || true
+
+# -----------------------------------------------------------------------------
+# 用例 E：未勾选「对不完整的 Torrent 使用另一个路径」
+#
+#  旧版 cont-init.d/20-downloads 会无条件 mkdir，导致 WebUI 里明明没勾选，
+#  宿主机挂载目录每次重启还是多出一个 incomplete。这里从「配置已存在且
+#  TempPathEnabled=false」的真实状态启动，再重启一次，验证两种情况下都不创建。
+# -----------------------------------------------------------------------------
+log "用例 E：未勾选 incomplete 路径（首次启动 + 重启都不创建）"
+PORT_E=$((BASE_PORT + 4))
+mkdir -p "${WORK}/e/config/qBittorrent/config" "${WORK}/e/downloads"
+cat > "${WORK}/e/config/qBittorrent/config/qBittorrent.conf" <<'EOF'
+[BitTorrent]
+Session\DefaultSavePath=/downloads
+Session\TempPath=/downloads/incomplete
+Session\TempPathEnabled=false
+
+[LegalNotice]
+Accepted=true
+EOF
+
+"${RUNTIME}" run -d --name qbt-smoke-e \
+	-p "127.0.0.1:${PORT_E}:8080" \
+	-v "${WORK}/e/config:/config" \
+	-v "${WORK}/e/downloads:/downloads" \
+	-e WEBUI_PORT=8080 \
+	"${IMAGE}" >/dev/null
+
+if wait_healthy qbt-smoke-e; then
+	chk "未勾选时首次启动不创建 incomplete" \
+		"$([ -e "${WORK}/e/downloads/incomplete" ] && echo yes || echo no)" "no"
+
+	"${RUNTIME}" stop qbt-smoke-e >/dev/null
+	rm -rf "${WORK}/e/downloads/incomplete"
+	if "${RUNTIME}" start qbt-smoke-e >/dev/null && wait_healthy qbt-smoke-e; then
+		chk "未勾选时重启不创建 incomplete" \
+			"$([ -e "${WORK}/e/downloads/incomplete" ] && echo yes || echo no)" "no"
+	else
+		fail "未勾选场景重启后未进入 healthy"
+	fi
+else
+	fail "未勾选场景首次启动未进入 healthy"
+fi
+
+"${RUNTIME}" rm -f qbt-smoke-e >/dev/null 2>&1 || true
 
 # -----------------------------------------------------------------------------
 echo

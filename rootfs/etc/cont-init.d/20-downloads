@@ -38,7 +38,10 @@ if [ ! -d "${DL}" ]; then
 	exit 0
 fi
 
-mkdir -p "${DL}/incomplete" 2>/dev/null || qbt_warn "无法创建 ${DL}/incomplete"
+# 不在这里创建 incomplete 目录：是否使用独立临时目录是 qBittorrent 的用户设置。
+# 未勾选时启动不应在宿主机上留下目录；勾选后由 qBittorrent 按 Session\\TempPath
+# 自行创建（自定义路径同理）。这里若硬编码 ${DL}/incomplete，只会在未勾选时
+# 产生空目录，并且会忽略用户自定义的临时路径。
 
 if [ "${QBT_SKIP_CHOWN:-0}" = "1" ]; then
 	# rootless + 容器 root：容器 root 就是宿主上的你，属主天然正确。
@@ -54,7 +57,7 @@ elif [ "$(id -u)" -ne 0 ]; then
 else
 	case "${CHOWN_MODE}" in
 		dir)
-			chown "${QBT_RUN_UID}:${QBT_RUN_GID}" "${DL}" "${DL}/incomplete" 2>/dev/null \
+			chown "${QBT_RUN_UID}:${QBT_RUN_GID}" "${DL}" 2>/dev/null \
 				|| qbt_warn "chown ${DL} 失败（只读挂载 / NFS root_squash？）"
 			;;
 		recursive)

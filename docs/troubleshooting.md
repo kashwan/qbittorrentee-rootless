@@ -237,7 +237,7 @@ sudo sysctl -w net.ipv4.ip_unprivileged_port_start=1024
 |---|---|---|
 | 所有任务都「缺失文件」 | `ls -lnd ~/qbt/downloads` 宿主属主 | rootless：`podman unshare chown -R 0:0 ~/qbt/downloads` |
 | 能连上但没有速度 | 端口是否放行：6881/tcp + 6881/udp | 防火墙/NAT 放行；确认 `BT_PORT` 与映射一致 |
-| 日志 `无法创建 /downloads/incomplete` | 挂载点缺失或只读 | 检查 `DOWNLOADS_DIR` 是否存在、是否 `:ro` |
+| 取消「对不完整的 Torrent 使用另一个路径」后仍出现 `incomplete` | 旧镜像的启动脚本无条件创建该目录，与 WebUI 开关无关 | 升级到修复后的镜像，并在宿主机删除一次空目录；新镜像不再代管该目录 |
 | 下载完别人看不到文件 | umask 022 | 共享目录用 `UMASK=002`（+ 目录 gid 设成共享组） |
 
 ---

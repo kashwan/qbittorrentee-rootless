@@ -149,7 +149,7 @@ RUN set -eux; \
       /config/qBittorrent/data/nova3/engines \
       /config/qBittorrent/data/logs \
       /config/qBittorrent/cache \
-      /downloads/incomplete \
+      /downloads \
       /usr/local/share/qbittorrent/defaults \
       /usr/local/share/qbittorrent/searchengines; \
     chown -R 1000:1000 /config /downloads; \
