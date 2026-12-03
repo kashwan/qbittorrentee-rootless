@@ -112,7 +112,7 @@ systemctl --user status qbittorrentee
 |---|---|---|
 | `PUID` / `PGID` | 随场景自适应 | 运行身份。rootful 一般 `1000:1000`；rootless 用 `0:0` |
 | `UMASK` | `022` | 文件权限掩码，共享下载目录常用 `002` |
-| `WEBUI_PORT` | `8080` | WebUI 端口，容器内外必须是同一个值 |
+| `WEBUI_PORT` | `8080` | WebUI 端口，容器内外必须是同一个值；设置后覆盖配置文件里的端口 |
 | `BT_PORT` | `6881` | BT 监听端口（TCP + UDP） |
 | `TZ` | 容器默认 | 时区，如 `Asia/Shanghai` |
 | `CHOWN_DOWNLOADS` | `none` | `none` / `dir` / `recursive`；rootless 下恒为 no-op |

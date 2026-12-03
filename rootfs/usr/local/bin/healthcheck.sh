@@ -5,8 +5,11 @@
 #  端口候选（按优先级，逐个探测，任一通过即健康）：
 #      HEALTHCHECK_PORT  →  WEBUI_PORT  →  qBittorrent.conf 里的 WebUI 端口  →  8080
 #
-#  为什么不能只看 WEBUI_PORT：用户在 WebUI 里把端口改成 9090、而 compose 里
-#  还留着 WEBUI_PORT=8080 时，只读环境变量会让容器被误判 unhealthy。
+#  为什么要读配置文件：直接 `podman run` 且不设 WEBUI_PORT 时，端口只存在于
+#  qBittorrent.conf；只认环境变量会误判 unhealthy。
+#  注意：一旦设置了 WEBUI_PORT，services.d/run 会用 --webui-port 覆盖配置，
+#  端口以环境变量为准（在 WebUI 里改端口不会在重启后保留，详见
+#  docs/troubleshooting.md 的 3.3）。
 #
 #  每一层判断（任一通过即视为健康）：
 #    1. HTTP 探活   (WebUI 返回 200)
