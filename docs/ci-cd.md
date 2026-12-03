@@ -3,6 +3,9 @@
 三件事：**怎么构建**、**什么时候推送**、**版本怎么标**。
 你只是使用镜像的话，看第 7 节标签策略和第 8 节 Release 就够；要改仓库或排查流水线，从第 1 节看起。
 
+> 注：文中出现的 `5.2.4.10` 均为历史示例；实际版本以 Dockerfile 的
+> `ARG QBITTORRENT_VERSION` 和上游 release 为准（`make versions` 可查看当前值）。
+
 ---
 
 ## 1. 流水线总览
@@ -292,7 +295,7 @@ Actions → `build` → Run workflow：
 | 镜像引用 | `scripts/check-image-refs.sh` | 大写仓库名（`repository name must be lowercase`）、短名配 `AutoUpdate=registry` |
 | 版本来源一致性 | `scripts/dockerfile-arg.sh` | 版本格式非法、`build.yml` 又写死 s6 版本、resolve 漏掉某个架构的静态包 |
 | Hadolint | hadolint | Dockerfile 最佳实践 |
-| YAML 语法 | python3 + pyyaml | workflow / compose / 配置文件写坏 |
+| YAML 语法 | `scripts/check-yaml.sh`（python3 + pyyaml） | workflow / compose / 配置文件写坏；`make check` 也跑，本地缺 pyyaml 时跳过 |
 | 单元测试 | `tests/identity.sh`、`tests/resolve-upstream.sh` | 身份映射、版本解析、双架构资产校验与标签组装 |
 | 双架构构建 + 冒烟 | buildx matrix + `tests/smoke.sh` | amd64 / arm64 各自原生构建并跑同样的冒烟 |
 
@@ -318,7 +321,7 @@ Actions → `build` → Run workflow：
 ## 13. 本地复现 CI
 
 ```bash
-make check     # sh/bash 语法 + Dockerfile RUN 块 + 镜像引用 + 文件追踪 + 单元测试（无需网络）
+make check     # sh/bash 语法 + YAML + Dockerfile RUN 块 + 镜像引用 + 文件追踪 + 单元测试（无需网络）
 make lint      # shellcheck(sh/bash) + hadolint（与 validate.yml 逐条一致，需要容器运行时；rootless 传 RUNTIME=podman）
 make test      # 冒烟 A/B/C/D/E（需要先 make build）
 make test-rootless   # rootless 行为验证（普通用户执行）
