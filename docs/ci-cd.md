@@ -319,7 +319,7 @@ Actions → `build` → Run workflow：
 
 ```bash
 make check     # sh/bash 语法 + Dockerfile RUN 块 + 镜像引用 + 文件追踪 + 单元测试（无需网络）
-make lint      # shellcheck(sh/bash) + hadolint（与 validate.yml 逐条一致，需要 docker）
+make lint      # shellcheck(sh/bash) + hadolint（与 validate.yml 逐条一致，需要容器运行时；rootless 传 RUNTIME=podman）
 make test      # 冒烟 A/B/C/D（需要先 make build）
 make test-rootless   # rootless 行为验证（普通用户执行）
 make versions  # 显示上游 / s6-overlay 版本与支持平台

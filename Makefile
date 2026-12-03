@@ -27,7 +27,7 @@ help:
 	  'make test-rootless rootless podman 行为验证' \
 	  'make identity      身份解析单元测试（无需容器）' \
 	  'make check         shell / Dockerfile / 镜像引用 / 版本控制的静态检查（无需网络）' \
-	  'make lint          shellcheck + hadolint（与 CI 完全一致，需要 docker）' \
+	  'make lint          shellcheck + hadolint（与 CI 完全一致，需要容器运行时）' \
 	  'make run           用 docker-compose 起一个实例' \
 	  'make shell         进容器交互式 shell' \
 	  'make clean         清理临时文件与测试容器'
@@ -84,9 +84,10 @@ check:
 
 # 与 .github/workflows/validate.yml 的 lint job 逐条对齐：
 # 本地跑一遍就和 CI 的结论一致，避免 push 之后才发现 shellcheck/hadolint 报错
+# 用 $(RUNTIME)（默认 docker，rootless 环境传 RUNTIME=podman）
 lint:
 	@echo "== shellcheck（POSIX sh）=="
-	@docker run --rm -v "$$PWD:/mnt" -w /mnt koalaman/shellcheck:stable -s sh -x \
+	@$(RUNTIME) run --rm -v "$$PWD:/mnt" -w /mnt koalaman/shellcheck:stable -s sh -x \
 	  rootfs/usr/local/bin/docker-entrypoint.sh \
 	  rootfs/usr/local/bin/healthcheck.sh \
 	  rootfs/usr/local/bin/qbt-lib.sh \
@@ -96,7 +97,7 @@ lint:
 	  rootfs/etc/services.d/qbittorrent/run \
 	  rootfs/etc/services.d/qbittorrent/finish
 	@echo "== shellcheck（bash）=="
-	@docker run --rm -v "$$PWD:/mnt" -w /mnt koalaman/shellcheck:stable -s bash -x \
+	@$(RUNTIME) run --rm -v "$$PWD:/mnt" -w /mnt koalaman/shellcheck:stable -s bash -x \
 	  scripts/resolve-upstream.sh \
 	  scripts/install-quadlet.sh \
 	  scripts/check-dockerfile-runs.sh \
@@ -109,7 +110,7 @@ lint:
 	  tests/resolve-upstream.sh \
 	  tests/publish-release.sh
 	@echo "== hadolint（挂载仓库以读取 .hadolint.yaml）=="
-	@docker run --rm -v "$$PWD:/mnt" -w /mnt hadolint/hadolint:latest hadolint Dockerfile
+	@$(RUNTIME) run --rm -v "$$PWD:/mnt" -w /mnt hadolint/hadolint:latest hadolint Dockerfile
 
 run:
 	$(RUNTIME) compose up -d
