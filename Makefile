@@ -5,10 +5,12 @@
 #  Dockerfile 是唯一来源（见 scripts/dockerfile-arg.sh）。
 # =============================================================================
 
-IMAGE      ?= qbittorrentee:dev
-RUNTIME    ?= docker
-VERSION    ?= $(shell bash scripts/dockerfile-arg.sh Dockerfile QBITTORRENT_VERSION)
-S6_VERSION ?= $(shell bash scripts/dockerfile-arg.sh Dockerfile S6_OVERLAY_VERSION)
+IMAGE       ?= qbittorrentee:dev
+RUNTIME     ?= docker
+VERSION     ?= $(shell bash scripts/dockerfile-arg.sh Dockerfile QBITTORRENT_VERSION)
+S6_VERSION  ?= $(shell bash scripts/dockerfile-arg.sh Dockerfile S6_OVERLAY_VERSION)
+# 1 = 装 python3（qBittorrent 搜索插件需要）；0 = 不装，镜像小几十 MB
+WITH_PYTHON ?= 1
 
 # 本地默认构建「当前宿主架构」；跨架构请显式指定 PLATFORM / PLATFORMS。
 HOST_ARCH  := $(shell uname -m)
@@ -30,7 +32,8 @@ help:
 	  'make lint          shellcheck + hadolint（与 CI 完全一致，需要容器运行时）' \
 	  'make run           用 docker-compose 起一个实例' \
 	  'make shell         进容器交互式 shell' \
-	  'make clean         清理临时文件与测试容器'
+	  'make clean         清理临时文件与测试容器' \
+	  '可选构建参数：WITH_PYTHON=0 不装 python3（不用搜索插件时省空间）'
 
 versions:
 	@printf '上游 qBittorrent-EE : %s\n' "$(VERSION)"
@@ -42,6 +45,7 @@ build:
 	  --platform $(PLATFORM) \
 	  --build-arg QBITTORRENT_VERSION=$(VERSION) \
 	  --build-arg S6_OVERLAY_VERSION=$(S6_VERSION) \
+	  --build-arg WITH_PYTHON=$(WITH_PYTHON) \
 	  -t $(IMAGE) .
 
 buildx:
@@ -49,6 +53,7 @@ buildx:
 	  --platform $(PLATFORMS) \
 	  --build-arg QBITTORRENT_VERSION=$(VERSION) \
 	  --build-arg S6_OVERLAY_VERSION=$(S6_VERSION) \
+	  --build-arg WITH_PYTHON=$(WITH_PYTHON) \
 	  -t $(IMAGE) .
 
 qemu:

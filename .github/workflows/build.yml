@@ -49,6 +49,10 @@ on:
         description: "s6-overlay 版本（留空=用 Dockerfile 里的默认值）"
         required: false
         default: ""
+      with_python:
+        description: "是否安装 python3（1=装，搜索插件需要；0=不装，省几十 MB）"
+        required: false
+        default: "1"
   push:
     branches: [main]
     paths:
@@ -173,6 +177,7 @@ jobs:
             echo "S6_OVERLAY_VERSION=${s6}"
             echo "IMAGE_SOURCE=https://github.com/${{ github.repository }}"
             echo "VCS_REF=${{ github.sha }}"
+            echo "WITH_PYTHON=${{ github.event.inputs.with_python || '1' }}"
             echo "__EOF__"
           } >> "$GITHUB_OUTPUT"
 

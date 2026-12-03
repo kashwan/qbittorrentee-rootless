@@ -332,6 +332,13 @@ make test  IMAGE=qbittorrentee:local     # 真实容器冒烟
 ```
 
 `make build` 会自动使用宿主架构（x86_64 → `linux/amd64`，aarch64 → `linux/arm64`）。
+默认 `WITH_PYTHON=1` 安装 python3（qBittorrent 的搜索插件需要它）；不用搜索插件时
+可以裁掉，镜像会小几十 MB：
+
+```bash
+make build IMAGE=qbittorrentee:local WITH_PYTHON=0
+```
+
 想在 x86_64 上验证 arm64，可以先用 `make qemu` 注册 binfmt，再执行：
 
 ```bash

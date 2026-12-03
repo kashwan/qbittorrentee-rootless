@@ -79,6 +79,8 @@ SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 
 ARG QBITTORRENT_VERSION
 ARG S6_OVERLAY_VERSION
+# WITH_PYTHON=1 安装 python3 供搜索插件使用；不用搜索插件时用
+# --build-arg WITH_PYTHON=0 可省几十 MB（镜像内其它功能不依赖它）。
 ARG WITH_PYTHON=1
 ARG IMAGE_SOURCE=""
 ARG VCS_REF=""
