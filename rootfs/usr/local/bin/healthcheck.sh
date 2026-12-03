@@ -19,7 +19,7 @@
 
 set -u
 
-# shellcheck source=/usr/local/bin/qbt-lib.sh
+# shellcheck source=qbt-lib.sh
 . "${QBT_LIB:-/usr/local/bin/qbt-lib.sh}"
 
 CONFIG_DIR="${CONFIG_DIR:-/config}"
