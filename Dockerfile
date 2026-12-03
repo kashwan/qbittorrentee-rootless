@@ -94,8 +94,8 @@ LABEL org.opencontainers.image.title="qbittorrentee" \
 
 # s6-overlay v3 行为开关
 #   S6_BEHAVIOUR_IF_STAGE2_FAILS=2 : cont-init.d 任一脚本失败 → 停容器（默认值 0 会带着坏状态继续跑）
-#   S6_KILL_GRACETIME=15000        : 停机时给 qBittorrent 15s 落盘 resume 数据
-#   S6_SERVICES_GRACETIME=15000    : 同上，作用于 services.d 的 longrun
+#   S6_SERVICES_GRACETIME=15000    : stage3 给 services.d 服务退出的宽限（qBittorrent 靠它落盘）
+#   S6_KILL_GRACETIME=15000        : 收尾阶段 SIGKILL 前的最终等待（不延长落盘窗口）
 #   S6_VERBOSITY=2                 : 调成 5 可看到 stage1/stage2 的完整调试输出
 ENV S6_BEHAVIOUR_IF_STAGE2_FAILS=2 \
     S6_KILL_GRACETIME=15000 \
