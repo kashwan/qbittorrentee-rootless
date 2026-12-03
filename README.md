@@ -122,6 +122,11 @@ systemctl --user status qbittorrentee
 | `QBT_EXTRA_ARGS` | 空 | 追加给 `qbittorrent-nox` 的参数 |
 | `S6_VERBOSITY` | `2` | 调成 `5` 可看 s6 的完整调试输出 |
 
+> **安全默认**：默认模板关闭了 `WebUI\HostHeaderValidation` 并把 `ServerDomains` 设为 `*`，
+> 方便直接用 IP 或反向代理域名访问（否则 qBittorrent 会拒绝非预期 Host 头）。代价是
+> 失去对 DNS rebinding 的一层防护；WebUI 仍需账号密码。若只在受信网络使用，建议在
+> WebUI 选项里重新开启 Host header 校验，并把服务器域名限制为你实际使用的域名。
+
 完整列表与含义见 **[docs/podman-quadlet.md](docs/podman-quadlet.md)** 与
 **[docs/puid-pgid.md](docs/puid-pgid.md)**。
 
