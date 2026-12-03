@@ -339,6 +339,9 @@ make test  IMAGE=qbittorrentee:local     # 真实容器冒烟
 make build IMAGE=qbittorrentee:local WITH_PYTHON=0
 ```
 
+> 直接跑 `podman build` 时记得加 `--format docker`：podman 默认的 OCI 格式会丢弃
+> Dockerfile 里的 `HEALTHCHECK`，容器健康状态就不可用。`make build` 已自动处理。
+
 想在 x86_64 上验证 arm64，可以先用 `make qemu` 注册 binfmt，再执行：
 
 ```bash

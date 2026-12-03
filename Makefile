@@ -7,6 +7,12 @@
 
 IMAGE       ?= qbittorrentee:dev
 RUNTIME     ?= docker
+# podman 默认产出 OCI 镜像，会丢弃 Dockerfile 的 HEALTHCHECK；显式用 docker 格式。
+# docker build 本身只产出 docker 格式，不能识别 --format，所以只对 podman 加。
+BUILD_FLAGS ?=
+ifeq ($(notdir $(RUNTIME)),podman)
+BUILD_FLAGS += --format docker
+endif
 VERSION     ?= $(shell bash scripts/dockerfile-arg.sh Dockerfile QBITTORRENT_VERSION)
 S6_VERSION  ?= $(shell bash scripts/dockerfile-arg.sh Dockerfile S6_OVERLAY_VERSION)
 # 1 = 装 python3（qBittorrent 搜索插件需要）；0 = 不装，镜像小几十 MB
@@ -42,6 +48,7 @@ versions:
 
 build:
 	$(RUNTIME) build \
+	  $(BUILD_FLAGS) \
 	  --platform $(PLATFORM) \
 	  --build-arg QBITTORRENT_VERSION=$(VERSION) \
 	  --build-arg S6_OVERLAY_VERSION=$(S6_VERSION) \
