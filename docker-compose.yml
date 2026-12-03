@@ -2,11 +2,11 @@
 #  docker compose / podman compose
 #
 #  用法：
-#      cp .env.example .env      # 按需改 PUID/PGID/端口，或者直接 export
+#      cp .env.example .env      # 按需改端口；PUID/PGID 留空即自动判定
 #      docker compose up -d
 #
-#  rootless Podman ：PUID/PGID 用 0（容器 root 即宿主当前用户，属主天然正确）
-#  rootful Docker  ：PUID/PGID 用你的 uid/gid（默认 1000:1000）
+#  rootless Podman ：PUID/PGID 留空即自动用 0（容器 root 即宿主当前用户）
+#  rootful Docker  ：PUID/PGID 留空即自动用 1000:1000，也可填你的 uid/gid
 #  所有值都可用 .env 或环境变量覆盖，见 .env.example
 # =============================================================================
 
@@ -18,8 +18,10 @@ services:
     restart: unless-stopped
 
     environment:
-      PUID: ${PUID:-1000}
-      PGID: ${PGID:-1000}
+      # 留空 = 由容器按场景决定：rootful → 1000:1000，rootless → 0:0。
+      # 写死 1000 会让 rootless 用户把文件写成 subuid 属主，反而绕过了自适应。
+      PUID: ${PUID:-}
+      PGID: ${PGID:-}
       UMASK: "${UMASK:-022}"
       WEBUI_PORT: ${WEBUI_PORT:-8080}
       BT_PORT: ${BT_PORT:-6881}

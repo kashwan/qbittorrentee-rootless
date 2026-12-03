@@ -70,7 +70,7 @@ podman logs qbittorrentee | grep -i "temporary password"
 ```bash
 git clone https://github.com/kashwan/qbittorrentee-rootless.git
 cd qbittorrentee-rootless
-cp .env.example .env          # 按需改 PUID/PGID/端口
+cp .env.example .env          # 按需改端口；PUID/PGID 留空即按场景自动判定
 docker compose up -d
 ```
 
