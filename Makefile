@@ -25,7 +25,7 @@ help:
 	  'make build         构建当前宿主架构镜像（$(IMAGE)，平台 $(PLATFORM)）' \
 	  'make buildx        用 buildx 构建 $(PLATFORMS)（与 CI 一致，不推送）' \
 	  'make qemu          注册 QEMU binfmt（本地跨架构 buildx 用）' \
-	  'make test          冒烟测试（A/B/C/D 四组用例）' \
+	  'make test          冒烟测试（A/B/C/D/E 五组用例）' \
 	  'make test-rootless rootless podman 行为验证' \
 	  'make identity      身份解析单元测试（无需容器）' \
 	  'make check         shell / Dockerfile / 镜像引用 / 版本控制的静态检查（无需网络）' \
@@ -124,5 +124,5 @@ shell:
 	$(RUNTIME) run --rm -it --entrypoint sh $(IMAGE)
 
 clean:
-	-$(RUNTIME) rm -f qbt-smoke-a qbt-smoke-b qbt-smoke-c qbt-rootless-1 qbt-rootless-2 >/dev/null 2>&1
+	-$(RUNTIME) rm -f qbt-smoke-a qbt-smoke-b qbt-smoke-c qbt-smoke-d qbt-smoke-e qbt-rootless-1 qbt-rootless-2 >/dev/null 2>&1
 	-rm -rf /tmp/qbt-smoke.* /tmp/qbt-rootless.*

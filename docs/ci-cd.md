@@ -18,7 +18,7 @@ push(main) / tag v*           代码或标签变更
   │ resolve  │──►│ build（matrix）      │──►│ smoke      │
   │ 查版本   │   │ amd64 / arm64 原生   │   │ 各架构真实 │
   │ 查是否已 │   │ push-by-digest       │   │ 容器 A/B/C │
-  │ 存在     │   │ 暂不打标签           │   │ + D        │
+  │ 存在     │   │ 暂不打标签           │   │ + D/E      │
   └──────────┘   └──────────────────────┘   └────────────┘
                             │
                             ▼
@@ -320,7 +320,7 @@ Actions → `build` → Run workflow：
 ```bash
 make check     # sh/bash 语法 + Dockerfile RUN 块 + 镜像引用 + 文件追踪 + 单元测试（无需网络）
 make lint      # shellcheck(sh/bash) + hadolint（与 validate.yml 逐条一致，需要容器运行时；rootless 传 RUNTIME=podman）
-make test      # 冒烟 A/B/C/D（需要先 make build）
+make test      # 冒烟 A/B/C/D/E（需要先 make build）
 make test-rootless   # rootless 行为验证（普通用户执行）
 make versions  # 显示上游 / s6-overlay 版本与支持平台
 make buildx    # 多架构构建（跨架构执行前先 make qemu）
