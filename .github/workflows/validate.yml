@@ -40,6 +40,7 @@ jobs:
             scripts/check-dockerfile-runs.sh \
             scripts/check-tracked-files.sh \
             scripts/check-image-refs.sh \
+            scripts/check-yaml.sh \
             scripts/dockerfile-arg.sh \
             scripts/publish-release.sh \
             tests/smoke.sh \

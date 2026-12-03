@@ -75,6 +75,8 @@ check:
 	@echo "== sh -n =="
 	@for f in rootfs/usr/local/bin/*.sh rootfs/etc/cont-init.d/* rootfs/etc/services.d/*/run \
 	          rootfs/etc/services.d/*/finish; do printf '%-40s' "$$f"; sh -n "$$f" && echo OK; done
+	@echo "== YAML 语法 =="
+	@bash scripts/check-yaml.sh
 	@echo "== Dockerfile 的 RUN 块 =="
 	@bash scripts/check-dockerfile-runs.sh Dockerfile
 	@echo "== 镜像引用（小写 + 全限定）=="
@@ -108,6 +110,7 @@ lint:
 	  scripts/check-dockerfile-runs.sh \
 	  scripts/check-tracked-files.sh \
 	  scripts/check-image-refs.sh \
+	  scripts/check-yaml.sh \
 	  scripts/dockerfile-arg.sh \
 	  scripts/publish-release.sh \
 	  tests/smoke.sh \
