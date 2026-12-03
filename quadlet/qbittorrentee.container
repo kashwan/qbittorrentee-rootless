@@ -64,7 +64,9 @@ HealthRetries=3
 
 [Service]
 Restart=always
-# 必须大于 s6 的 S6_KILL_GRACETIME(15s)，否则 qBittorrent 来不及落盘 resume 数据
+# 必须大于 s6 的停机窗口（S6_KILL_GRACETIME=15s），否则 systemd 会在 s6
+# 收尾前 SIGKILL。qBittorrent 的实际落盘窗口由 S6_SERVICES_GRACETIME 决定，
+# 需要更长时用 Environment=S6_SERVICES_GRACETIME=... 一起调大。
 TimeoutStopSec=70
 
 [Install]

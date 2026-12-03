@@ -41,7 +41,8 @@
   会让容器直接失败，而不是带着坏状态继续跑。
 - **`/init` 必须是 PID 1**，所以 `docker-entrypoint.sh` 最后一行是 `exec /init`。
 - **关机信号**：`STOPSIGNAL SIGTERM` → s6 走 stage3 → 先给 qBittorrent 发 TERM，
-  `S6_KILL_GRACETIME=15000` 给它 15 秒落盘 resume 数据。
+  `S6_SERVICES_GRACETIME=15000` 给它 15 秒落盘 resume 数据；
+  `S6_KILL_GRACETIME=15000` 是收尾阶段 SIGKILL 前的最终等待。
 
 ---
 
@@ -152,8 +153,8 @@ docker exec <容器> ls /run/s6/container_environment      # 你的变量都在�
 | 变量 | 本镜像值 | 作用 |
 |---|---|---|
 | `S6_BEHAVIOUR_IF_STAGE2_FAILS` | `2` | stage2 失败立即停容器 |
-| `S6_KILL_GRACETIME` | `15000` | 关机时给进程的宽限（毫秒） |
-| `S6_SERVICES_GRACETIME` | `15000` | 同上，作用域是 services.d |
+| `S6_SERVICES_GRACETIME` | `15000` | stage3 给 services.d 服务退出的宽限（毫秒） |
+| `S6_KILL_GRACETIME` | `15000` | 服务退出后、强制 SIGKILL 前的最终等待（毫秒） |
 | `S6_VERBOSITY` | `2` | `0`~`5`，`5` 可看 s6-rc 的调试输出 |
 | `S6_READ_ONLY_ROOT` | 未设 | 只读根文件系统时设为 `1` |
 | `S6_YES_I_WANT_A_WORLD_WRITABLE_RUN_BECAUSE_KUBERNETES` | 未设 | `/run` 属 root 且 0777 时强制启动（不安全，官方原话） |

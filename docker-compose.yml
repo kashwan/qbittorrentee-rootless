@@ -51,7 +51,9 @@ services:
       retries: 3
       start_period: 30s
 
-    # 大于 s6 的 S6_KILL_GRACETIME(15s)，让 qBittorrent 有时间落盘 resume 数据
+    # 必须大于 s6 的停机窗口（S6_KILL_GRACETIME=15s），否则运行时会在 s6
+    # 收尾前 SIGKILL。注意：70s 只是天花板，qBittorrent 的实际落盘窗口由
+    # S6_SERVICES_GRACETIME 决定；需要更长时请把两个 S6_* 一起调大。
     stop_grace_period: 70s
 
     # qBittorrent 在大量做种时会用掉较多 fd

@@ -149,7 +149,7 @@ TimeoutStopSec=70
 | `Volume=...:Z` | SELinux 重新打标签；非 SELinux 系统上无副作用 |
 | `%h` | systemd specifier，展开成用户家目录 |
 | `AutoUpdate=registry` | 配合 `podman auto-update`（见第 6 节） |
-| `TimeoutStopSec=70` | 必须大于 `S6_KILL_GRACETIME`（15s），否则 systemd 会在 resume 数据写完前 SIGKILL |
+| `TimeoutStopSec=70` | 必须大于 s6 的停机窗口（`S6_KILL_GRACETIME`，15s），否则 systemd 会在 s6 收尾前 SIGKILL；它不会延长 qBittorrent 的落盘窗口 |
 
 ---
 
