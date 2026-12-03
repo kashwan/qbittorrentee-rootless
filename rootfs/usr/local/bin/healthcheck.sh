@@ -19,6 +19,10 @@
 
 set -u
 
+# busybox wget 会读取 http_proxy/https_proxy；容器内若设了代理，回环探测也会被
+# 送去代理，代理不可达时就会误判 unhealthy。健康检查只探 127.0.0.1，清掉即可。
+unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY
+
 # shellcheck source=qbt-lib.sh
 . "${QBT_LIB:-/usr/local/bin/qbt-lib.sh}"
 
