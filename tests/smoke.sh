@@ -7,7 +7,7 @@
 #      IMAGE=qbittorrentee:test RUNTIME=podman bash tests/smoke.sh
 #
 #  用例：
-#    A 默认启动（rootful）           → s6 是 PID 1，服务降权到 1000:1000，WebUI 200
+#    A 默认启动（按运行时场景）    → 场景/uid 随 rootful/rootless 自适应，WebUI 200
 #    B PUID/PGID 自定义              → 进程 uid=1234 gid=2345，配置文件属主同步
 #    C 非 root 启动（--user + tmpfs）→ 不崩溃、明确告警（尽力而为，失败只记 WARN）
 #    D 自定义 WEBUI_PORT=8090        → 配置里写入新端口，healthcheck 跟随，宿主端口 200
@@ -30,6 +30,14 @@ warn() { printf '  \033[33mWARN\033[0m %s\n' "$*"; WARN=$((WARN + 1)); }
 
 chk() { # 描述 实际 期望
 	if [[ "$2" == "$3" ]]; then pass "$1（$2）"; else fail "$1：期望 '$3'，实际 '$2'"; fi
+}
+
+# 运行时是 rootless 吗？只有 podman 能可靠自报；docker 默认按 rootful 处理。
+runtime_is_rootless() {
+	case "$(basename "${RUNTIME}")" in
+		podman) [[ "$(podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null)" == "true" ]] ;;
+		*) return 1 ;;
+	esac
 }
 
 # 清理绝不能把测试判成失败。
@@ -130,7 +138,19 @@ echo "运行时：${RUNTIME}"
 # -----------------------------------------------------------------------------
 # 用例 A：默认启动
 # -----------------------------------------------------------------------------
-log "用例 A：默认启动（rootful，不设 PUID/PGID）"
+log "用例 A：默认启动（按运行时场景，不设 PUID/PGID）"
+if runtime_is_rootless; then
+	EXPECT_UID=0
+	EXPECT_GID=0
+	EXPECT_SCENE="场景：rootless"
+	EXPECT_IDENTITY="运行身份：root"
+else
+	EXPECT_UID=1000
+	EXPECT_GID=1000
+	EXPECT_SCENE="场景：rootful"
+	EXPECT_IDENTITY="运行身份：abc"
+fi
+
 PORT_A="${BASE_PORT}"
 mkdir -p "${WORK}/a/config" "${WORK}/a/downloads"
 
@@ -147,11 +167,11 @@ if wait_healthy qbt-smoke-a; then
 	chk "PID 1 是 s6-svscan" \
 		"$("${RUNTIME}" exec qbt-smoke-a cat /proc/1/comm | tr -d '\r\n')" "s6-svscan"
 
-	chk "运行进程 uid" "$(proc_uid qbt-smoke-a)" "1000"
-	chk "运行进程 gid" "$(proc_gid qbt-smoke-a)" "1000"
+	chk "运行进程 uid" "$(proc_uid qbt-smoke-a)" "${EXPECT_UID}"
+	chk "运行进程 gid" "$(proc_gid qbt-smoke-a)" "${EXPECT_GID}"
 
 	chk "配置文件属主" \
-		"$("${RUNTIME}" exec qbt-smoke-a stat -c '%u:%g' /config/qBittorrent/config/qBittorrent.conf)" "1000:1000"
+		"$("${RUNTIME}" exec qbt-smoke-a stat -c '%u:%g' /config/qBittorrent/config/qBittorrent.conf)" "${EXPECT_UID}:${EXPECT_GID}"
 
 	chk "配置文件已落盘" \
 		"$("${RUNTIME}" exec qbt-smoke-a test -f /config/qBittorrent/config/qBittorrent.conf && echo yes || echo no)" "yes"
@@ -161,16 +181,16 @@ if wait_healthy qbt-smoke-a; then
 
 	chk "WebUI HTTP 状态" "$(http_code "${PORT_A}")" "200"
 
-	if logs_contain qbt-smoke-a "场景：rootful"; then
-		pass "日志标识 rootful 场景"
+	if logs_contain qbt-smoke-a "${EXPECT_SCENE}"; then
+		pass "日志标识 ${EXPECT_SCENE#场景：} 场景"
 	else
-		fail "日志中缺少「场景：rootful」"
+		fail "日志中缺少「${EXPECT_SCENE}」"
 	fi
 
-	if logs_contain qbt-smoke-a "运行身份：abc"; then
-		pass "日志显示降权到 abc"
+	if logs_contain qbt-smoke-a "${EXPECT_IDENTITY}"; then
+		pass "日志显示「${EXPECT_IDENTITY}」"
 	else
-		warn "日志未出现「运行身份：abc」（默认账号名可能不同）"
+		warn "日志未出现「${EXPECT_IDENTITY}」（账号名可能不同）"
 	fi
 else
 	fail "容器未进入 healthy"
