@@ -1,7 +1,7 @@
 # 搜索引擎插件预置目录
 
 把 Nova3 搜索插件（`.py` 文件，例如 `sukebei.py`、`nyaa.py`）放进这个目录，
-镜像首次启动时 `10-config` 会把它们复制到：
+镜像首次启动时 `10-setup` 会把它们复制到：
 
 ```
 /config/qBittorrent/data/nova3/engines/
@@ -22,7 +22,7 @@
 podman run ... -v ~/qbt/searchengines:/config/searchengines:Z ...
 ```
 
-`10-config` 同样会扫描 `/config/searchengines/*.py`。
+`10-setup` 同样会扫描 `/config/searchengines/*.py`。
 
 **方式二：打进镜像**
 

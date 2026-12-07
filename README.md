@@ -51,7 +51,7 @@ PUID/PGID 会静默失效（配了等于没配），而 rootless 恰恰是个人
 ```bash
 podman run -d --name qbittorrentee \
   -p 8080:8080 -p 6881:6881 -p 6881:6881/udp \
-  -e PUID=0 -e PGID=0 -e UMASK=002 \
+  -e PUID=0 -e PGID=0 -e UMASK=022 \
   -v ~/qbt/config:/config:Z \
   -v ~/qbt/downloads:/downloads:Z \
   ghcr.io/kashwan/qbittorrentee-rootless:latest
@@ -90,14 +90,15 @@ systemctl --user status qbittorrentee
 
 | 标签 | 含义 |
 |---|---|
-| `5.3.1.10` | 不可变，与上游 release 严格一致 |
-| `sha-abc1234` | 不可变，对应本仓库某次提交 |
+| `<上游版本>` | 与上游 release 同名；仓库代码变化后同一版本会重建，digest 可能变化 |
+| `sha-<commit>` | 对应本仓库某次提交；强制重建时也会更新 |
 | `5.3` / `5` | 该主/次版本线的最新 |
 | `latest` | 最新**通过冒烟测试**的稳定版 |
 | `edge` | `main` 分支最新构建（可能未充分验证） |
 
 所有标签都是多架构 manifest list（`linux/amd64` + `linux/arm64`）。包是公开的，
-`podman pull` / `docker pull` 无需登录。
+`podman pull` / `docker pull` 无需登录。需要内容绝对固定时请使用 digest
+（`image@sha256:…`），只写标签不能保证永远指向同一份清单。
 
 每个上游版本还会在 [Releases](https://github.com/kashwan/qbittorrentee-rootless/releases)
 建一个同号发布（tag 就是 `5.3.1.10`），想看「上游什么时候发了新版」盯那里即可。

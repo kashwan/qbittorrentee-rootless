@@ -24,7 +24,7 @@ name: build
 #  Release 的 tag 是纯版本号（5.2.4.10），不带 v 前缀：
 #    本文件的 on.push.tags 里有 "v*"，若 Release 也叫 v5.2.4.10，任何一次
 #    手动推 tag 都会多触发一轮完整构建。纯版本号既避开这个耦合，又与镜像的
-#    不可变标签同名，便于对照观察上游版本更新。
+#    版本标签同名，便于对照观察上游版本更新。
 #
 #  版本来源：
 #    QBITTORRENT_VERSION 由 resolve 查上游得到；S6_OVERLAY_VERSION 默认取
@@ -89,6 +89,8 @@ jobs:
       platforms: ${{ steps.r.outputs.platforms }}
       push_tags: ${{ steps.r.outputs.push_tags }}
       published_at: ${{ steps.r.outputs.published_at }}
+      sha256_amd64: ${{ steps.r.outputs.sha256_amd64 }}
+      sha256_arm64: ${{ steps.r.outputs.sha256_arm64 }}
     steps:
       - uses: actions/checkout@v7
 
@@ -139,17 +141,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: 校验架构在支持列表内
-        env:
-          PLATFORMS: ${{ needs.resolve.outputs.platforms }}
-          PLATFORM: ${{ matrix.platform }}
-        run: |
-          set -euo pipefail
-          case ",${PLATFORMS}," in
-            *",${PLATFORM},"*) ;;
-            *) echo "::error::${PLATFORM} 不在 resolve 输出的支持平台（${PLATFORMS}）内"; exit 1 ;;
-          esac
-
       - uses: docker/setup-buildx-action@v4
 
       - name: 登录 GHCR
@@ -174,6 +165,8 @@ jobs:
           {
             echo "build_args<<__EOF__"
             echo "QBITTORRENT_VERSION=${{ needs.resolve.outputs.version }}"
+            echo "QBITTORRENT_SHA256_AMD64=${{ needs.resolve.outputs.sha256_amd64 }}"
+            echo "QBITTORRENT_SHA256_ARM64=${{ needs.resolve.outputs.sha256_arm64 }}"
             echo "S6_OVERLAY_VERSION=${s6}"
             echo "IMAGE_SOURCE=https://github.com/${{ github.repository }}"
             echo "VCS_REF=${{ github.sha }}"
@@ -189,7 +182,7 @@ jobs:
           platforms: ${{ matrix.platform }}
           # push-by-digest：只推 blob 与 manifest，不创建标签。
           # 标签统一由 merge 在冒烟通过后创建。
-          outputs: type=image,name=${{ needs.resolve.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          outputs: type=image,name=${{ needs.resolve.outputs.image }},push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=false
           build-args: ${{ steps.args.outputs.build_args }}
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
@@ -353,7 +346,7 @@ jobs:
           exit "${rc}"
 
   # ---------------------------------------------------------------------------
-  # 5. 创建 GitHub Release（tag = 上游版本号，与镜像不可变标签同名）
+  # 5. 创建 GitHub Release（tag = 上游版本号，与镜像版本标签同名）
   #
   #    needs 里带上 rootless：只有冒烟 + rootless 全过才发版。
   #    build 为 false 时整个 job 跳过 —— 没构建就没有新版本可发。

@@ -37,7 +37,7 @@ AutoUpdate=registry
 # ---------------------------------------------------------------------------
 Environment=PUID=0
 Environment=PGID=0
-Environment=UMASK=002
+Environment=UMASK=022
 Environment=WEBUI_PORT=8080
 Environment=BT_PORT=6881
 Environment=TZ=Asia/Shanghai
@@ -78,7 +78,8 @@ WantedBy=default.target
 # s6-overlay 只能以「受限模式」运行，且必须给 /run 挂可写 tmpfs。形如：
 #
 #   UserNS=keep-id
-#   Tmpfs=/run:rw,exec,mode=0755
+#   Tmpfs=/run:rw,exec,mode=0777
+#   Environment=S6_YES_I_WANT_A_WORLD_WRITABLE_RUN_BECAUSE_KUBERNETES=1
 #
 # 大多数场景没必要这么做——默认 userns 已经让容器 root 等于你本人。
 # ---------------------------------------------------------------------------

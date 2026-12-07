@@ -14,8 +14,8 @@
 > `s6-overlay-v2` 的 `/etc/services.d/*/finish` 旧约定差异处理、也没有 `with-contenv` 的 v2 形式。
 >
 > 版本号只有一处来源：`Dockerfile` 的 `ARG S6_OVERLAY_VERSION`
-> （当前 `3.2.3.2`，s6-overlay 最新稳定版）。CI 用 `scripts/dockerfile-arg.sh` 读取它，
-> `validate.yml` 里还会校验「`build.yml` 不得再写死 s6 版本」，防止两处默认值分叉。
+> （当前值用 `make versions` 查看）。CI 用 `scripts/dockerfile-arg.sh` 读取它，
+> `make check` 里还会校验「`build.yml` 不得再写死 s6 版本」，防止两处默认值分叉。
 
 ---
 
@@ -53,8 +53,7 @@
 /command/*                         s6 全套工具（s6-setuidgid、s6-svscanctl…）
 /etc/cont-init.d/
   00-identity                      身份判定 + PUID/PGID 解析，写 state.env
-  10-config                        建目录、落默认配置、装搜索插件、chown、试写
-  20-downloads                     下载目录属主策略
+  10-setup                         建目录、默认配置、搜索插件、chown、试写
 /etc/services.d/qbittorrent/
   run                              umask + 降权 + exec qbittorrent-nox
   finish                           退出码处置：正常退出停容器，崩溃最多重启 5 次
@@ -101,7 +100,7 @@ COPY my-init.sh /etc/cont-init.d/15-my-init
 RUN chmod +x /etc/cont-init.d/15-my-init
 ```
 
-它会在 `10-config` 之后、`20-downloads` 之前执行，**以 /init 的身份（通常是 root）**。
+它会在 `10-setup` 之后执行，**以 /init 的身份（通常是 root）**。
 脚本里可以直接读 `/run/qbittorrentee/state.env` 拿到运行身份：
 
 ```sh
@@ -129,15 +128,14 @@ RUN chmod +x /etc/services.d/mydaemon/run
 所以 `PUID=1234` 明明在 `/run/s6/container_environment/PUID` 里躺着，
 脚本里 `${PUID}` 却是空的 —— 静默退回默认值，看起来就像「配置不生效」。
 
-本镜像的公共库里有一个函数解决它：
+本镜像的所有 s6 脚本都用官方做法解决它：shebang 写成 `with-contenv`。
 
 ```sh
-. /usr/local/bin/qbt-lib.sh
-qbt_load_container_env     # 之后 $PUID / $WEBUI_PORT / $TZ 才有值
+#!/usr/bin/with-contenv sh
+# 此后 $PUID / $WEBUI_PORT / $TZ 等 -e 变量自动可见
 ```
 
-它逐个读取 `/run/s6/container_environment/*` 并 `export`，已显式赋值的变量不覆盖。
-等价于官方的 `#!/usr/bin/with-contenv sh`，但不需要改 shebang，用户脚本里直接调用即可。
+自己写的 cont-init.d / services.d 脚本照做即可，不要另写一套导入逻辑。
 
 验证方法：
 
@@ -163,11 +161,12 @@ docker exec <容器> ls /run/s6/container_environment      # 你的变量都在�
 
 ## 6. 非 root 模式（`--user`）的注意事项
 
-s6-overlay 从 **3.2.3.2** 起才对"以非 root 运行"提供**有限**支持，且要求 `/run` 可写：
+s6-overlay v3 对"以非 root 运行"提供**有限**支持，且要求 `/run` 可写：
 
 ```bash
 podman run --user "$(id -u):$(id -g)" \
-  --tmpfs "/run:rw,exec,mode=0755,uid=$(id -u),gid=$(id -g)" \
+  --tmpfs /run:rw,exec,mode=0777 \
+  -e S6_YES_I_WANT_A_WORLD_WRITABLE_RUN_BECAUSE_KUBERNETES=1 \
   ...
 ```
 
@@ -177,8 +176,10 @@ podman run --user "$(id -u):$(id -g)" \
 - syslogd 模拟不可用（本项目没用）
 - 我们的 `00-identity` 会跳过 chown、跳过降权，并明确告警
 
-如果你的 `/run` 是 root 所有且权限 0777，s6 会拒绝启动并让你设那个很长的 K8s 变量 ——
-本项目宁愿让你挂一个 uid 正确的 tmpfs，也不建议开那个开关。
+非 root 下 s6 要求 `/run` 可写。rootless Podman 的 tmpfs 归容器 root 所有，
+`uid=`/`gid=` 挂载参数在部分版本会被拒绝，因此需要 0777 + 官方 K8s 开关
+（`S6_YES_I_WANT_A_WORLD_WRITABLE_RUN_BECAUSE_KUBERNETES=1`）。
+这是 s6 为 Kubernetes 提供的官方逃生口，只在无法用 root 启动时才使用。
 
 ---
 

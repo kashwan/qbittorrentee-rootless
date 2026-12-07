@@ -5,7 +5,7 @@
 #  为什么要有它：
 #    仓库原先只有镜像标签，没有 Release 页面 —— 想确认「上游有没有发新版」
 #    只能去 GHCR 翻标签列表。Release 以版本号命名（5.2.4.10），与镜像的
-#    不可变标签一一对应，GitHub 的 Releases 页面就成了一条按版本排好的时间线。
+#    版本标签一一对应，GitHub 的 Releases 页面就成了一条按版本排好的时间线。
 #
 #  为什么 tag 不带 v 前缀：
 #    build.yml 的 on.push.tags 里有 "v*"。若 Release tag 叫 v5.2.4.10，

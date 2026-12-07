@@ -15,7 +15,7 @@
 | 架构 | **linux/amd64**（x86_64）或 **linux/arm64**（aarch64），拉取时自动匹配 | `uname -m` |
 | 容器运行时 | Podman 4.4+（Quadlet 需要；建议 4.9+）或 Docker 20.10+ | `podman --version` |
 | rootless | 当前用户非 root，且有 subuid/subgid | `id -u` · `grep "^$USER:" /etc/subuid /etc/subgid` |
-| 磁盘 | 镜像约 145 MB + 你的下载量 | — |
+| 磁盘 | 镜像约 100 MB + 你的下载量 | — |
 | 网络 | 能访问 `ghcr.io`；BT 端口可出站 | — |
 
 ```bash
@@ -191,13 +191,11 @@ systemctl --user enable --now podman-auto-update.timer
 systemctl --user list-timers | grep podman
 ```
 
-`AutoUpdate=registry` 只对**标签**生效：`latest` 会被重新拉取；`5.2.4.10` 这种固定标签
-不会变化，也就不会被更新 —— 这正是标签策略想要的效果。
-
-固定在某个上游版本（不被自动更新带走）：
+`AutoUpdate=registry` 比较的是远端**标签当前指向的 digest**。`latest` 会随发版移动；
+版本标签通常只在同一上游版本的仓库代码重建时变 digest。要真正固定内容，请用 digest：
 
 ```ini
-Image=ghcr.io/kashwan/qbittorrentee-rootless:5.2.4.10
+Image=ghcr.io/kashwan/qbittorrentee-rootless@sha256:<digest>
 # 同时删掉 AutoUpdate=registry
 ```
 
@@ -285,7 +283,7 @@ journalctl --user -u qbittorrentee -n 50 | grep -E "场景|运行身份|属主"
 
 ### 9.2 回滚镜像
 
-`latest` 是**移动标签**，回滚必须指向不可变标签（`5.2.4.10` 或 `sha-abc1234`）。
+`latest` 是**移动标签**。回滚请固定到具体版本标签或（更严格）digest；版本标签在代码重建后 digest 也可能变化。
 
 Quadlet：改 `~/.config/containers/systemd/qbittorrentee.container`
 

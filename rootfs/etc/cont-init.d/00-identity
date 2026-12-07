@@ -1,36 +1,38 @@
-#!/bin/sh
+#!/usr/bin/with-contenv sh
+# shellcheck shell=sh
 # =============================================================================
-#  00-identity · s6-overlay stage2 第 1 步
+#  00-identity · 判定运行场景，解析 PUID/PGID，确定运行身份
 #
-#  解决上游镜像 "PUID/PGID 配置不生效" 的根因，并覆盖三种启动场景：
+#    privileged   rootful docker/podman：完整 uid 映射，默认 1000:1000
+#    rootless     rootless podman：容器 root 映射到宿主用户，默认 0:0
+#    unprivileged --user / keep-id / runAsNonRoot：无法 chown/降权，PUID 被忽略
 #
-#    privileged    rootful docker/podman：/init 以 root 运行，uid_map 为完整映射
-#                  → PUID/PGID 默认 1000:1000，可任意指定，chown + 降权都做
-#    rootless      rootless podman（默认 userns）：容器内 root 已映射到宿主当前
-#                  用户，uid 1000 会映射到 subuid（如 101000）
-#                  → 默认 PUID=PGID=0（以容器 root 运行 = 宿主当前用户）
-#                  → 属主天然正确，**不做任何 chown**
-#    unprivileged  --user / keep-id / K8s runAsNonRoot：/init 不是 root
-#                  → 无法 chown，也无法降权，直接以当前身份运行并明确告警
-#
-#  输出：/run/qbittorrentee/state.env，供 10-config、20-downloads 与 run 脚本读取
+#  输出 /run/qbittorrentee/state.env，供 10-setup 与 services.d 读取。
 # =============================================================================
 
 set -eu
 
+# with-contenv 已把 -e 变量从 /run/s6/container_environment 导回
 # shellcheck source=../../usr/local/bin/qbt-lib.sh
-. "${QBT_LIB:-/usr/local/bin/qbt-lib.sh}"
-
-# s6 v3 的 PID 1 环境是干净的，PUID/PGID 在 /run/s6/container_environment 里
-qbt_load_container_env
+. /usr/local/bin/qbt-lib.sh
 
 STATE_DIR="${QBT_STATE_DIR:-/run/qbittorrentee}"
 STATE_FILE="${STATE_DIR}/state.env"
 CONFIG_DIR="${CONFIG_DIR:-/config}"
 DOWNLOADS_DIR="${DOWNLOADS_DIR:-/downloads}"
 
-mkdir -p "${STATE_DIR}"
-chmod 0755 "${STATE_DIR}"
+# state.env 会被后续脚本 source：路径必须是绝对的纯文本，且不能含单引号
+for __p in "${CONFIG_DIR}" "${DOWNLOADS_DIR}"; do
+	case "${__p}" in /*) ;; *) qbt_die "路径必须是绝对路径：${__p}" ;; esac
+	case "${__p}" in *"'"*) qbt_die "路径不能包含单引号：${__p}" ;; esac
+	if printf '%s' "${__p}" | grep -q '[[:cntrl:]]'; then
+		qbt_die "路径不能包含控制字符：${__p}"
+	fi
+done
+unset __p
+
+mkdir -p "${STATE_DIR}" || qbt_die "无法创建 ${STATE_DIR}（/run 不可写？）"
+chmod 0755 "${STATE_DIR}" || qbt_die "无法设置 ${STATE_DIR} 权限"
 
 INIT_UID="$(id -u)"
 INIT_GID="$(id -g)"
@@ -42,72 +44,64 @@ USERNS=0
 HOST_ROOT_UID=""
 if in_userns; then
 	USERNS=1
-	HOST_ROOT_UID="$(map_forward "$(qbt_uid_map)" 0 2>/dev/null || echo "")"
+	HOST_ROOT_UID="$(map_forward "$(qbt_uid_map)" 0 2>/dev/null || true)"
 fi
 
 if [ "${INIT_UID}" -ne 0 ]; then
 	SCENARIO=unprivileged
-	SCENARIO_LABEL="非 root"
-	SCENARIO_DESC="--user / keep-id / runAsNonRoot，无法 chown 也无法降权"
+	LABEL="非 root"
+	DESC="--user / keep-id / runAsNonRoot，无法 chown 也无法降权"
+	DEF_UID="${INIT_UID}"
+	DEF_GID="${INIT_GID}"
 elif [ "${USERNS}" -eq 1 ] && [ -n "${HOST_ROOT_UID}" ] && [ "${HOST_ROOT_UID}" != "0" ]; then
 	SCENARIO=rootless
-	SCENARIO_LABEL="rootless"
-	SCENARIO_DESC="rootless Podman，容器 root 映射到宿主非 root 用户"
+	LABEL="rootless"
+	DESC="rootless Podman，容器 root 映射到宿主非 root 用户"
+	DEF_UID=0
+	DEF_GID=0
 else
 	SCENARIO=privileged
-	SCENARIO_LABEL="rootful"
-	SCENARIO_DESC="rootful Docker/Podman，完整 uid 映射"
+	LABEL="rootful"
+	DESC="rootful Docker/Podman，完整 uid 映射"
+	DEF_UID=1000
+	DEF_GID=1000
 fi
 
-case "${SCENARIO}" in
-	privileged)   DEF_UID=1000;      DEF_GID=1000 ;;
-	rootless)     DEF_UID=0;         DEF_GID=0 ;;
-	unprivileged) DEF_UID=${INIT_UID}; DEF_GID=${INIT_GID} ;;
-esac
-
 # -----------------------------------------------------------------------------
-# 2. PUID / PGID 解析
+# 2. PUID / PGID / UMASK
 # -----------------------------------------------------------------------------
-PUID="${PUID:-}"
-PGID="${PGID:-}"
-
-[ -n "${PUID}" ] || PUID="${DEF_UID}"
-[ -n "${PGID}" ] || PGID="${DEF_GID}"
-
+PUID="${PUID:-${DEF_UID}}"
+PGID="${PGID:-${DEF_GID}}"
 case "${PUID}" in ''|*[!0-9]*) qbt_die "PUID 必须是纯数字，当前为 '${PUID}'" ;; esac
 case "${PGID}" in ''|*[!0-9]*) qbt_die "PGID 必须是纯数字，当前为 '${PGID}'" ;; esac
 
-UMASK_RAW="${UMASK:-${UMASK_SET:-022}}"
-if ! UMASK="$(qbt_normalize_umask "${UMASK_RAW}")"; then
-	qbt_die "UMASK 必须是八进制数（如 022），当前为 '${UMASK_RAW}'"
-fi
+UMASK="$(qbt_normalize_umask "${UMASK:-${UMASK_SET:-022}}")" \
+	|| qbt_die "UMASK 必须是八进制数（如 022）"
 
 # -----------------------------------------------------------------------------
-# 3. 明确告诉用户「你设的 PUID 在宿主上会变成谁」
+# 3. rootless 下 PUID 的可映射性
 # -----------------------------------------------------------------------------
-if [ "${SCENARIO}" = "rootless" ] && [ "${PUID}" -ne 0 ]; then
-	if MAP_UID="$(map_forward "$(qbt_uid_map)" "${PUID}" 2>/dev/null)"; then
-		MAP_UID="宿主 uid ${MAP_UID}"
-	else
-		MAP_UID="未映射（该 uid 在容器内不可用）"
+if [ "${SCENARIO}" = rootless ] && [ "${PUID}" -ne 0 ]; then
+	if ! MAP_UID="$(map_forward "$(qbt_uid_map)" "${PUID}" 2>/dev/null)"; then
+		qbt_die "rootless 下 PUID=${PUID} 未映射，容器内无法以该 uid 运行。
+  请用 PUID=0 PGID=0（容器 root = 宿主 uid=${HOST_ROOT_UID}）。"
 	fi
-	qbt_warn "rootless userns 下 PUID=${PUID} 对应 ${MAP_UID}，不是你自己。"
+	qbt_warn "rootless userns 下 PUID=${PUID} 对应 宿主 uid ${MAP_UID}，不是你自己。"
 	qbt_warn "rootless 场景请用 PUID=0 PGID=0：容器内 root 即宿主 uid=${HOST_ROOT_UID}。"
-	qbt_warn "若必须用 PUID=${PUID}，请在宿主机执行： podman unshare chown -R ${PUID}:${PGID} <目录>"
+	qbt_warn "若必须用 PUID=${PUID}，请先执行： podman unshare chown -R ${PUID}:${PGID} <目录>"
 fi
 
 # -----------------------------------------------------------------------------
-# 4. 决定「以谁的身份运行」
+# 4. 运行身份
 # -----------------------------------------------------------------------------
-if [ "${SCENARIO}" = "unprivileged" ]; then
+if [ "${SCENARIO}" = unprivileged ]; then
 	if [ "${PUID}" -ne "${INIT_UID}" ] || [ "${PGID}" -ne "${INIT_GID}" ]; then
-		qbt_warn "当前以非 root（uid=${INIT_UID} gid=${INIT_GID}）启动，无法切换到 PUID=${PUID} PGID=${PGID}。"
-		qbt_warn "PUID/PGID 已被忽略；如需生效，请去掉 --user / keep-id，让 /init 以 root 启动。"
+		qbt_warn "当前以非 root（uid=${INIT_UID} gid=${INIT_GID}）启动，PUID/PGID 已被忽略（无法 chown/降权）。"
 	fi
 	RUN_UID="${INIT_UID}"
 	RUN_GID="${INIT_GID}"
 	RUN_USER="$(id -un 2>/dev/null || echo unknown)"
-	RUN_GROUP="$(awk -F: -v g="${RUN_GID}" '$3==g {print $1; exit}' /etc/group 2>/dev/null || true)"
+	RUN_GROUP="$(awk -F: -v g="${RUN_GID}" '$3 == g { print $1; exit }' /etc/group)"
 	[ -n "${RUN_GROUP}" ] || RUN_GROUP="${RUN_GID}"
 	SWITCH=0
 elif [ "${PUID}" -eq 0 ]; then
@@ -125,55 +119,31 @@ else
 	SWITCH=1
 fi
 
-# -----------------------------------------------------------------------------
-# 5. 是否需要修正属主
-#
-#    rootless 且以容器 root 运行时，容器内 uid 0 就是宿主上的你 —— 目录里本
-#    来就属于你的文件在容器里看着也是 root，属主天然正确，chown 属于多余动作
-#    （遇到历史遗留的 subuid 属主文件还会真去改，反而破坏用户预期）。
-#    因此这种情况下完全不 chown，只把结论写进日志。
-# -----------------------------------------------------------------------------
+# rootless 且以容器 root 运行时，容器 root 就是宿主上的你，属主天然正确
 SKIP_CHOWN=0
-if [ "${SCENARIO}" = "rootless" ] && [ "${RUN_UID}" -eq 0 ]; then
+if [ "${SCENARIO}" = rootless ] && [ "${RUN_UID}" -eq 0 ]; then
 	SKIP_CHOWN=1
 fi
 
 # -----------------------------------------------------------------------------
-# 6. 补充组（EXTRA_GROUPS=44,109）
-#    直接把账号加进这些组，s6-setuidgid 的 initgroups 会自动带上，
-#    不需要 setpriv 之类的工具，也不引入额外依赖。
+# 5. 补充组（EXTRA_GROUPS=44,109）
 # -----------------------------------------------------------------------------
-EXTRA_GROUPS="${EXTRA_GROUPS:-}"
-if [ -n "${EXTRA_GROUPS}" ] && [ "${SWITCH}" = "1" ]; then
+if [ -n "${EXTRA_GROUPS:-}" ] && [ "${SWITCH}" = 1 ]; then
 	for g in $(printf '%s' "${EXTRA_GROUPS}" | tr ',' ' '); do
-		case "${g}" in ''|*[!0-9]*) qbt_warn "EXTRA_GROUPS 中的 '${g}' 不是数字，已跳过"; continue ;; esac
-		gname="$(qbt_ensure_group "${g}")" || { qbt_warn "无法创建 gid=${g} 的组，已跳过"; continue; }
-		adduser "${RUN_USER}" "${gname}" >/dev/null 2>&1 || qbt_warn "无法把 ${RUN_USER} 加入组 ${gname}"
+		case "${g}" in
+			''|*[!0-9]*) qbt_warn "EXTRA_GROUPS 中的 '${g}' 不是数字，跳过"; continue ;;
+		esac
+		gname="$(qbt_ensure_group "${g}")" || { qbt_warn "无法创建 gid=${g} 的组，跳过"; continue; }
+		addgroup "${RUN_USER}" "${gname}" >/dev/null 2>&1 \
+			|| qbt_warn "无法把 ${RUN_USER} 加入组 ${gname}"
 	done
-	qbt_log "补充组：${EXTRA_GROUPS}"
 fi
 
 # -----------------------------------------------------------------------------
-# 7. 目录可用性检查（早失败，给出可执行建议）
+# 6. 状态与摘要
 # -----------------------------------------------------------------------------
-if ! mkdir -p "${CONFIG_DIR}" 2>/dev/null; then
-	qbt_die "无法创建 ${CONFIG_DIR}。
-  当前身份：uid=${INIT_UID} gid=${INIT_GID}（场景：${SCENARIO_LABEL}）
-  rootless podman 下请确认宿主目录属于你本人：ls -ld <宿主目录>
-  或先修复属主：podman unshare chown -R ${INIT_UID}:${INIT_GID} <宿主目录>"
-fi
-
-if ! mkdir -p "${DOWNLOADS_DIR}" 2>/dev/null; then
-	qbt_warn "无法创建 ${DOWNLOADS_DIR}（挂载点缺失或只读）。下载功能会失败，但 WebUI 仍可访问。"
-fi
-
-# -----------------------------------------------------------------------------
-# 8. 落盘状态
-# -----------------------------------------------------------------------------
-cat > "${STATE_FILE}" <<EOF
+cat >"${STATE_FILE}" <<EOF
 QBT_SCENARIO=${SCENARIO}
-QBT_USERNS=${USERNS}
-QBT_HOST_ROOT_UID=${HOST_ROOT_UID:-0}
 QBT_RUN_UID=${RUN_UID}
 QBT_RUN_GID=${RUN_GID}
 QBT_RUN_USER=${RUN_USER}
@@ -181,37 +151,36 @@ QBT_RUN_GROUP=${RUN_GROUP}
 QBT_SWITCH=${SWITCH}
 QBT_SKIP_CHOWN=${SKIP_CHOWN}
 QBT_UMASK=${UMASK}
-QBT_CONFIG_DIR="${CONFIG_DIR}"
-QBT_DOWNLOADS_DIR="${DOWNLOADS_DIR}"
+QBT_CONFIG_DIR='${CONFIG_DIR}'
+QBT_DOWNLOADS_DIR='${DOWNLOADS_DIR}'
 EOF
 chmod 0644 "${STATE_FILE}"
 
-# -----------------------------------------------------------------------------
-# 9. 身份摘要 —— 用户排障时最常要贴的就是这一段，固定格式、一眼可读
-# -----------------------------------------------------------------------------
-UID_MAP_TEXT="$(awk '{printf "%s%s", (NR > 1 ? " / " : ""), $0}' "$(qbt_uid_map)" 2>/dev/null || echo 未知)"
+UID_MAP_TEXT="$(awk '{ printf "%s%s", (NR > 1 ? " / " : ""), $0 }' "$(qbt_uid_map)" 2>/dev/null)"
+[ -n "${UID_MAP_TEXT}" ] || UID_MAP_TEXT="未知"
 
 qbt_log "──────────── 启动身份 ────────────"
-qbt_log "场景：${SCENARIO_LABEL}（${SCENARIO_DESC}）"
+qbt_log "场景：${LABEL}（${DESC}）"
 qbt_log "uid_map：${UID_MAP_TEXT}"
 
-if [ "${SCENARIO}" = "rootless" ]; then
+if [ "${SCENARIO}" = rootless ]; then
 	qbt_log "容器→宿主：uid 0 → ${HOST_ROOT_UID}（宿主上的你）"
-elif [ "${SCENARIO}" = "privileged" ]; then
+elif [ "${SCENARIO}" = privileged ]; then
 	qbt_log "容器→宿主：1:1（无 userns 转换）"
 else
 	qbt_log "容器→宿主：当前 uid ${INIT_UID} 即宿主 uid"
 fi
 
-if [ "${SWITCH}" = "1" ]; then
+if [ "${SWITCH}" = 1 ]; then
 	qbt_log "运行身份：${RUN_USER}（uid=${RUN_UID} gid=${RUN_GID}）· 由 s6-setuidgid 降权"
 else
 	qbt_log "运行身份：${RUN_USER}（uid=${RUN_UID} gid=${RUN_GID}）· 不降权"
 fi
 
-if [ "${SKIP_CHOWN}" = "1" ]; then
+if [ "${SKIP_CHOWN}" = 1 ]; then
 	qbt_log "属主修正：跳过（rootless 下容器 root 即宿主用户，属主天然正确）"
-elif [ "${SWITCH}" = "1" ]; then
+	qbt_log "提示：若宿主上某些目录属主不对，执行 podman unshare chown -R 0:0 <目录>"
+elif [ "${SWITCH}" = 1 ]; then
 	qbt_log "属主修正：/config 属主将校正为 ${RUN_UID}:${RUN_GID}"
 else
 	qbt_log "属主修正：跳过（不降权，以当前身份直接写入）"
@@ -219,8 +188,3 @@ fi
 
 qbt_log "umask：${UMASK}"
 qbt_log "──────────────────────────────────"
-
-if [ "${SKIP_CHOWN}" = "1" ]; then
-	qbt_log "提示：宿主上文件属主就是你本人。若某些目录属主不对，在宿主机执行
-        podman unshare chown -R 0:0 <目录> 即可（容器 root = 宿主你）。"
-fi

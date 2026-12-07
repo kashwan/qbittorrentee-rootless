@@ -87,6 +87,12 @@ case "${filter}" in
 	*".assets[].name"*)           printf '%s\n' ${FAKE_ASSETS} ;;
 	*"test("*)                    printf '%s\n' "${FAKE_TAG:-release-5.2.4.10}" ;;
 	*"select(.tag_name==\$t)"*)   printf '%s\n' "${FAKE_PUBLISHED:-2026-10-03T18:04:46Z}" ;;
+	*".digest //"*)
+		case "$*" in
+			*x86_64*)  printf '%s\n' "${FAKE_SHA_AMD64:-}" ;;
+			*aarch64*) printf '%s\n' "${FAKE_SHA_ARM64:-}" ;;
+			*)         printf '' ;;
+		esac ;;
 	*)                            printf '' ;;
 esac
 JQ
@@ -149,6 +155,8 @@ run_case() { # $1 输出文件
 	FAKE_HTTP_CODE="${FAKE_HTTP_CODE:-404}" \
 	FAKE_REQUIRE_OCI="${FAKE_REQUIRE_OCI:-0}" \
 	FAKE_HEAD_EXIT="${FAKE_HEAD_EXIT:-0}" \
+	FAKE_SHA_AMD64="${FAKE_SHA_AMD64:-}" \
+	FAKE_SHA_ARM64="${FAKE_SHA_ARM64:-}" \
 	bash "${SCRIPT}" >"${TMP}/log" 2>&1
 }
 
@@ -156,7 +164,8 @@ multiline() { sed -n "/^$2<<__EOF__\$/,/^__EOF__\$/p" "$1" | sed '1d;$d'; }
 
 echo "== 用例 1：自动取最新版本，FORCE=true =="
 : > "${TMP}/out/1"
-if FORCE=true EVENT_NAME=schedule GITHUB_SHA=abcdef1234567890 run_case "${TMP}/out/1"; then
+if FORCE=true EVENT_NAME=schedule GITHUB_SHA=abcdef1234567890 \
+	FAKE_SHA_AMD64=aaa111 FAKE_SHA_ARM64=bbb222 run_case "${TMP}/out/1"; then
 	pass "脚本执行成功"
 	o="$(cat "${TMP}/out/1")"
 	eq "build"          "$(sed -n 's/^build=//p' <<<"${o}")" "true"
@@ -164,6 +173,8 @@ if FORCE=true EVENT_NAME=schedule GITHUB_SHA=abcdef1234567890 run_case "${TMP}/o
 	eq "published_at"   "$(sed -n 's/^published_at=//p' <<<"${o}")" "2026-10-03T18:04:46Z"
 	eq "image 已转小写" "$(sed -n 's/^image=//p' <<<"${o}")" "ghcr.io/some/repo"
 	eq "platforms"      "$(sed -n 's/^platforms=//p' <<<"${o}")" "linux/amd64,linux/arm64"
+	eq "sha256_amd64"   "$(sed -n 's/^sha256_amd64=//p' <<<"${o}")" "aaa111"
+	eq "sha256_arm64"   "$(sed -n 's/^sha256_arm64=//p' <<<"${o}")" "bbb222"
 	has "tags"    "$(multiline "${TMP}/out/1" tags)"    "ghcr.io/some/repo:5.2.4.10"
 	has "tags"    "$(multiline "${TMP}/out/1" tags)"    "ghcr.io/some/repo:sha-abcdef1"
 	has "aliases" "$(multiline "${TMP}/out/1" aliases)" "ghcr.io/some/repo:5.2"
@@ -270,7 +281,7 @@ fi
 echo "== 用例 6b：清单为 OCI 类型时仍能识别「已存在」（Accept 必须含 OCI 类型）=="
 # 回归用例：GHCR 按 Accept 做内容协商，面板里没有实际 media type 就回 404。
 # 曾因 Accept 只列 docker 类型，导致 docker push 产出 OCI 清单后每次都误判
-# 「标签不存在」→ 每 6 小时重建，不可变标签被反复覆盖。
+# 「标签不存在」→ 每 6 小时重建，同一版本标签被反复覆盖。
 : > "${TMP}/out/6b"
 if FAKE_TOKEN=fake FAKE_HTTP_CODE=200 FAKE_REQUIRE_OCI=1 \
 	FORCE=false EVENT_NAME=schedule run_case "${TMP}/out/6b"; then

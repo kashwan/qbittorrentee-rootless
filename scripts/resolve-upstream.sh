@@ -58,6 +58,7 @@ TAG=""
 PUBLISHED=""
 PRERELEASE="false"
 ASSETS=""
+REL_JSON=""
 
 if [[ -n "${INPUT_VERSION}" ]]; then
 	VER="$(normalize_version "${INPUT_VERSION}")"
@@ -74,6 +75,7 @@ if [[ -n "${INPUT_VERSION}" ]]; then
 	PUBLISHED="$(jq -r '.published_at // ""' <<<"${rel_json}")"
 	PRERELEASE="$(jq -r '.prerelease // false' <<<"${rel_json}")"
 	ASSETS="$(jq -r '.assets[].name' <<<"${rel_json}")"
+	REL_JSON="${rel_json}"
 else
 	note "查询上游最新 release…"
 	rel_json="$(curl -fsSL --max-time 30 "${api_headers[@]}" \
@@ -83,12 +85,21 @@ else
 	# 取最新的非 prerelease、且 tag 形如 release-x.y.z.w 的发布
 	TAG="$(jq -r '[.[] | select(.prerelease == false) | select(.tag_name | test("^release-[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$"))][0].tag_name // empty' <<<"${rel_json}")"
 	[[ -n "${TAG}" ]] || die "未找到符合格式的上游 release"
+	REL_JSON="$(jq -c --arg t "${TAG}" '.[] | select(.tag_name==$t)' <<<"${rel_json}")"
 	VER="$(normalize_version "${TAG}")"
 	PUBLISHED="$(jq -r --arg t "${TAG}" '.[] | select(.tag_name==$t) | .published_at' <<<"${rel_json}")"
 	PRERELEASE="false"
 	ASSETS="$(jq -r --arg t "${TAG}" '.[] | select(.tag_name==$t) | .assets[].name' <<<"${rel_json}")"
 	note "上游最新版本：${TAG}（${PUBLISHED}）"
 fi
+
+# 上游 release asset 的 sha256（GitHub API 的 digest 字段）；为空时 Dockerfile 跳过校验
+sha_asset() {
+	jq -r --arg n "$1" '.assets[]? | select(.name == $n) | (.digest // "")' <<<"${REL_JSON}" \
+		| sed 's/^sha256://' | head -1
+}
+SHA_AMD64="$(sha_asset qbittorrent-enhanced-nox_x86_64-linux-musl_static.zip)"
+SHA_ARM64="$(sha_asset qbittorrent-enhanced-nox_aarch64-linux-musl_static.zip)"
 
 [[ "${VER}" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+\.[0-9]+$ ]] || die "版本号解析失败：${VER}"
 MAJOR="${BASH_REMATCH[1]}"
@@ -124,7 +135,7 @@ note "静态包校验通过（${PLATFORMS_CSV}）"
 
 # -----------------------------------------------------------------------------
 # 4. 组装标签
-#    不可变标签 : <version>  sha-<commit>（push 事件再加 edge）
+#    版本标签   : <version>  sha-<commit>（push 事件再加 edge）
 #    晋升标签   : <major>.<minor>  <major>  latest
 #    push_tags  : 上面两者的合集 —— CI 在冒烟通过后一次性推送
 # -----------------------------------------------------------------------------
@@ -185,7 +196,7 @@ tag_exists() {
 	# -X HEAD 只是把方法换成 HEAD，curl 仍然期待一个响应体；注册表只回头不回体，
 	# curl 于是以 exit 18（transfer closed with outstanding read data）结束。
 	# 若再用 `|| echo 000` 兜底，状态码会被拼成 "200000"，与 "200" 永不相等，
-	# 于是标签恒被判为「不存在」—— 定时任务每 6 小时重建一次，把本应不可变的
+	# 于是标签恒被判为「不存在」—— 定时任务每 6 小时重建一次，把同一版本的
 	# {version} 与 sha-{commit} 反复覆盖。2026-11 的 auto-update 误报即由此而来。
 	# 兜底改为 `|| true`，并且只保留数字，避免任何尾部杂质参与比较。
 	curl_rc=0
@@ -207,6 +218,8 @@ finish_skip() {
 	out version "${VER}"
 	out tag "${TAG}"
 	out platforms "${PLATFORMS_CSV}"
+	out sha256_amd64 "${SHA_AMD64}"
+	out sha256_arm64 "${SHA_ARM64}"
 	note "SKIP: $1"
 	exit 0
 }
@@ -236,6 +249,8 @@ out version "${VER}"
 out tag "${TAG}"
 out prerelease "${PRERELEASE}"
 out published_at "${PUBLISHED:-}"
+out sha256_amd64 "${SHA_AMD64}"
+out sha256_arm64 "${SHA_ARM64}"
 out primary_ref "${PRIMARY_REF}"
 out platforms "${PLATFORMS_CSV}"
 out_multi tags "${tags}"

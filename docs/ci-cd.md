@@ -58,7 +58,7 @@ push(main) / tag v*           代码或标签变更
 >    响应头，curl 于是以 exit 18（`transfer closed with outstanding read data`）
 >    结束。如果兜底写成 `|| echo 000`，状态码会被拼成 `200000`，与 `200` 永不
 >    相等。这个缺陷曾让 SKIP 分支长期失效：定时任务每 6 小时重建一次，
->    把本应不可变的 `{version}` / `sha-{commit}` 反复覆盖。
+>    把同一版本 / 同一提交的标签反复覆盖。
 > 2. **`Accept` 必须同时包含 docker 与 OCI 两种清单类型。**
 >    注册表按 `Accept` 做内容协商；清单的实际 media type 不在 `Accept` 里时，
 >    GHCR 返回的是 **404 而不是 406**。2026-11 GitHub 把 `ubuntu-latest` 切到
@@ -90,7 +90,11 @@ registry 里有 blob 和 manifest，但**没有任何标签指向它**。
 
 `S6_OVERLAY_VERSION` 默认从 **Dockerfile 的 ARG** 读（`scripts/dockerfile-arg.sh`），
 workflow 里不再抄一份默认值 —— 两处默认值分叉是这类项目最常见的版本漂移来源。
-`validate.yml` 里有一条专门检查「build.yml 不得写死 s6 版本」。
+`make check` 里有一条专门检查「build.yml 不得写死 s6 版本」。
+
+上游静态包会用 GitHub Release asset 的 sha256（API 的 `digest` 字段）校验：
+`resolve` 输出两个架构的 digest，`build` 传给 Dockerfile 的
+`QBITTORRENT_SHA256_AMD64/ARM64`（由 `TARGETARCH` 选择）；上游没提供 digest 时跳过，仍保留 ELF/架构/体积检查。
 
 > 不用 QEMU：每个架构都在同架构的原生 runner 上构建和跑冒烟，arm64 下的
 > qBittorrent 不会因为模拟执行而启动超时。构建缓存按架构分 scope，互不覆盖。
@@ -100,14 +104,15 @@ workflow 里不再抄一份默认值 —— 两处默认值分叉是这类项目
 ## 4. smoke：各架构真实容器冒烟
 
 每个 matrix 分支都会先 `docker pull image@<digest>` 并打上本地标签，再跑
-`tests/smoke.sh`。`tests/smoke.sh` 用刚构建的本地镜像起 4 个容器：
+`tests/smoke.sh`。`tests/smoke.sh` 用刚构建的本地镜像起 5 个容器：
 
 | 用例 | 内容 | 断言 |
 |---|---|---|
-| A | 默认启动（rootful） | PID 1 是 `s6-svscan`；进程 uid/gid = 1000；配置属主 1000:1000；WebUI 200；日志含「场景：rootful」「运行身份：abc」 |
+| A | 默认启动（rootful/rootless 自适应） | PID 1 是 `s6-svscan`；进程 uid/gid 随场景；配置属主同步；WebUI 200；日志含「场景：…」「运行身份：…」 |
 | B | `PUID=1234 PGID=2345 UMASK=027` | 进程 uid/gid = 1234/2345；引擎目录属主 1234:2345；WebUI 200 |
 | C | `--user 65534` + 可写 `/run` tmpfs | 能起来；进程 uid = 65534；日志含「已被忽略」（PUID 无法生效时明确告警） |
 | D | `WEBUI_PORT=8090` | 配置文件里端口 = 8090；宿主映射端口 200；清空 `WEBUI_PORT` 后 healthcheck 仍能从配置读到端口 |
+| E | 未勾选 incomplete 路径 | 首次启动与重启都不在宿主机创建 `incomplete` |
 
 用例 C 是「尽力而为」：该模式本身受限，失败只记 WARN。
 
@@ -120,12 +125,16 @@ job 才用 `docker buildx imagetools create` 把它们合成一个多架构 mani
 并一次性给这个 index 打上全部标签：
 
 ```
-[version] [sha-xxxxxxx] [edge]  ←  不可变（edge 会移动）
+[version] [sha-xxxxxxx] [edge]  ←  版本/提交对应（重建会覆盖 digest）
 [major.minor] [major] [latest]  ←  移动标签
 ```
 
 标签指向的是 **manifest list**，里面含 `linux/amd64` 与 `linux/arm64` 两条清单：
 `docker pull` / `podman pull` 会按宿主架构自动选择。
+
+build 阶段显式使用 docker media type（`oci-mediatypes=false`）。Buildx 默认的 OCI
+清单会被 Podman 丢弃 `HEALTHCHECK`；换成 docker 格式后，`podman run` 才有镜像内
+健康检查（compose / quadlet 另有显式 healthcheck）。
 
 > 这里确实用了 `docker buildx imagetools create`，但它只在**两个架构都冒烟通过之后**
 > 才把两个 digest 合成 index 并首次创建标签；不存在「先给坏镜像打标签、事后再改写」。
@@ -153,8 +162,8 @@ job 才用 `docker buildx imagetools create` 把它们合成一个多架构 mani
 
 | 标签 | 可变性 | 何时更新 |
 |---|---|---|
-| `5.2.4.10` | 不可变 | 上游发这个版本时创建一次 |
-| `sha-abc1234` | 不可变 | 每次构建 |
+| `<上游版本>` | 同一上游版本会随仓库代码重建，digest 可能变化 | 上游发版时创建；`push` 到 main 重建时覆盖 |
+| `sha-<commit>` | 跟随 commit，强制重建时也会更新 | 每次构建 |
 | `5.2` / `5` | 移动 | 每次冒烟通过后 |
 | `latest` | 移动 | 每次冒烟通过后 |
 | `edge` | 移动 | 每次 `push` 到 `main`（推 tag 不更新它） |
@@ -163,7 +172,7 @@ job 才用 `docker buildx imagetools create` 把它们合成一个多架构 mani
 拉取时由容器运行时按宿主架构自动选择，不需要手动指定 `--platform`。
 
 **镜像版本号与上游 release 严格一致**：上游发 `5.2.4.10`，这里就是 `5.2.4.10`，
-不做自己的版本编排。想钉死就用不可变标签，想跟随就 `latest`。
+不做自己的版本编排。要绝对钉死请记录镜像 digest（`image@sha256:…`）；只写标签无法保证内容永远不变。
 
 **仓库 tag 与镜像 tag 是两件事**。`v0.1.0` 打在 commit 上，作用只是「跑一次 CI」；
 镜像里不会出现 `0.1.0`，也不会出现 `v0.1.0`。两套编号各走各的，互不推导。
@@ -177,7 +186,7 @@ job 才用 `docker buildx imagetools create` 把它们合成一个多架构 mani
 **与该版本同号的 Release**：
 
 ```
-Release tag   5.2.4.10        ← 与镜像不可变标签同名
+Release tag   5.2.4.10        ← 与镜像版本标签同名
 Release 标题  5.2.4.10
 指向 commit   触发出这次构建的 main 提交
 ```
@@ -275,6 +284,7 @@ Actions → `build` → Run workflow：
 | `upstream_version` | 指定上游版本（如 `5.2.4.10` 或 `release-5.2.4.10`），留空则自动取最新 |
 | `force_rebuild` | 忽略「标签已存在」，强制重建（用于修 CI 脚本后重发同一版本） |
 | `s6_overlay_version` | 覆盖 Dockerfile 里的 s6-overlay 版本，留空则用默认值 |
+| `with_python` | `1` 装 python3（搜索插件需要），`0` 省几十 MB |
 
 > **从单架构迁移**：如果某个版本标签是旧流水线（仅 amd64）创建的，CI 会因
 > 「标签已存在」而 SKIP，不会自动把它变成多架构。首次启用多架构后，对每个要升级的
@@ -285,18 +295,19 @@ Actions → `build` → Run workflow：
 ## 11. validate.yml 检查了什么
 
 只在 PR 与手动触发时跑（`main` 的构建/测试由 `build.yml` 负责，避免重复）。
+CI 直接调用 `make check` / `make lint`，不另抄文件列表，与本地结论一致。
 
 | 检查 | 工具 | 拦什么 |
 |---|---|---|
-| POSIX sh 脚本 | shellcheck `-s sh` | 语法、未定义变量、可移植性问题 |
-| bash 脚本 | shellcheck `-s bash` | 同上 |
-| Dockerfile RUN 块 | `scripts/check-dockerfile-runs.sh` | 每个 `RUN` 抽出来过 `sh -n`，拦截引号不闭合这类只有 build 才暴露的错 |
-| 源文件是否纳入版本控制 | `scripts/check-tracked-files.sh` | `.gitignore` 规则写得过宽，把 `qbt-lib.sh` 这种源文件挡在仓库外 |
-| 镜像引用 | `scripts/check-image-refs.sh` | 大写仓库名（`repository name must be lowercase`）、短名配 `AutoUpdate=registry` |
-| 版本来源一致性 | `scripts/dockerfile-arg.sh` | 版本格式非法、`build.yml` 又写死 s6 版本、resolve 漏掉某个架构的静态包 |
-| Hadolint | hadolint | Dockerfile 最佳实践 |
-| YAML 语法 | `scripts/check-yaml.sh`（python3 + pyyaml） | workflow / compose / 配置文件写坏；`make check` 也跑，本地缺 pyyaml 时跳过 |
-| 单元测试 | `tests/identity.sh`、`tests/resolve-upstream.sh` | 身份映射、版本解析、双架构资产校验与标签组装 |
+| shell 语法 | `scripts/check.sh`（按 shebang 选 sh -n / bash -n） | 语法、引号不闭合 |
+| Dockerfile RUN 块 | `scripts/check.sh` | 每个 `RUN` 抽出来过 `sh -n` |
+| 源文件是否纳入版本控制 | `scripts/check.sh` | `.gitignore` 规则写得过宽，把 `qbt-lib.sh` 这种源文件挡在仓库外 |
+| 镜像引用 | `scripts/check.sh` | 大写仓库名（`repository name must be lowercase`）、短名配 `AutoUpdate=registry` |
+| YAML 语法 | `scripts/check.sh`（python3 + pyyaml） | workflow / compose / 配置文件写坏；本地缺 pyyaml 时跳过 |
+| 版本来源一致性 | `scripts/check.sh`（读 `dockerfile-arg.sh`） | 版本格式非法、`build.yml` 又写死 s6 版本、resolve 漏掉某个架构的静态包 |
+| shellcheck | `make lint` | POSIX sh / bash 的可移植性与常见错误 |
+| Hadolint | `make lint` | Dockerfile 最佳实践 |
+| 单元测试 | `tests/identity.sh`、`tests/resolve-upstream.sh`、`tests/publish-release.sh`、`tests/install-quadlet.sh` | 身份映射、版本解析、发布说明、Quadlet 渲染 |
 | 双架构构建 + 冒烟 | buildx matrix + `tests/smoke.sh` | amd64 / arm64 各自原生构建并跑同样的冒烟 |
 
 ---
@@ -321,8 +332,8 @@ Actions → `build` → Run workflow：
 ## 13. 本地复现 CI
 
 ```bash
-make check     # sh/bash 语法 + YAML + Dockerfile RUN 块 + 镜像引用 + 文件追踪 + 单元测试（无需网络）
-make lint      # shellcheck(sh/bash) + hadolint（与 validate.yml 逐条一致，需要容器运行时；rootless 传 RUNTIME=podman）
+make check     # 静态检查 + 身份/版本/发布/Quadlet 渲染单元测试（无需网络与容器）
+make lint      # shellcheck + hadolint（与 validate.yml 完全一致，需要容器运行时；rootless 传 RUNTIME=podman）
 make test      # 冒烟 A/B/C/D/E（需要先 make build）
 make test-rootless   # rootless 行为验证（普通用户执行）
 make versions  # 显示上游 / s6-overlay 版本与支持平台

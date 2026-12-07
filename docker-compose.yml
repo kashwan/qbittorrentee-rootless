@@ -41,8 +41,8 @@ services:
       - "${BT_PORT:-6881}:${BT_PORT:-6881}/udp"
 
     volumes:
-      - ${CONFIG_DIR:-./config}:/config
-      - ${DOWNLOADS_DIR:-./downloads}:/downloads
+      - ${CONFIG_DIR:-./config}:/config:Z
+      - ${DOWNLOADS_DIR:-./downloads}:/downloads:Z
 
     healthcheck:
       test: ["CMD", "/usr/local/bin/healthcheck.sh"]

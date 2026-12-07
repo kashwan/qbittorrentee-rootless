@@ -13,3 +13,7 @@ Makefile
 LICENSE
 **/.DS_Store
 **/*.log
+
+# 本地环境变量文件（可能含凭据，不应进入构建上下文）
+.env
+.env.*

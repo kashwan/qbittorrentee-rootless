@@ -109,8 +109,8 @@ logs_contain() {
 	grep -qF -- "$2" <<<"${out}"
 }
 
-wait_healthy() { # 容器名
-	local st
+wait_healthy() { # 容器名 宿主端口
+	local st code
 	for _ in $(seq 1 60); do
 		st="$("${RUNTIME}" inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$1" 2>/dev/null || echo none)"
 		case "${st}" in
@@ -118,7 +118,15 @@ wait_healthy() { # 容器名
 			unhealthy)
 				echo "--- 容器日志（末尾 30 行）---"
 				"${RUNTIME}" logs "$1" 2>&1 | tail -30
-				return 1 ;;
+				return 1
+				;;
+			none)
+				# Podman 对 OCI 清单不执行 HEALTHCHECK；此时以 WebUI 可访问为准
+				code="$(http_code "$2")"
+				if [[ "${code}" == 2* || "${code}" == 401 ]]; then
+					return 0
+				fi
+				;;
 		esac
 		sleep 2
 	done
@@ -148,7 +156,7 @@ else
 	EXPECT_UID=1000
 	EXPECT_GID=1000
 	EXPECT_SCENE="场景：rootful"
-	EXPECT_IDENTITY="运行身份：abc"
+	EXPECT_IDENTITY="运行身份：qbt"
 fi
 
 PORT_A="${BASE_PORT}"
@@ -161,7 +169,7 @@ mkdir -p "${WORK}/a/config" "${WORK}/a/downloads"
 	-e TZ=Asia/Shanghai \
 	"${IMAGE}" >/dev/null
 
-if wait_healthy qbt-smoke-a; then
+if wait_healthy qbt-smoke-a "${PORT_A}"; then
 	pass "容器进入 healthy"
 
 	chk "PID 1 是 s6-svscan" \
@@ -212,7 +220,7 @@ mkdir -p "${WORK}/b/config" "${WORK}/b/downloads"
 	-e PUID=1234 -e PGID=2345 -e UMASK=027 \
 	"${IMAGE}" >/dev/null
 
-if wait_healthy qbt-smoke-b; then
+if wait_healthy qbt-smoke-b "${PORT_B}"; then
 	pass "容器进入 healthy"
 	chk "运行进程 uid" "$(proc_uid qbt-smoke-b)" "1234"
 	chk "运行进程 gid" "$(proc_gid qbt-smoke-b)" "2345"
@@ -240,13 +248,14 @@ chmod -R 0777 "${WORK}/c"
 
 if "${RUNTIME}" run -d --name qbt-smoke-c \
 	--user "${TEST_UID}:${TEST_GID}" \
-	--tmpfs "/run:rw,exec,mode=0755,uid=${TEST_UID},gid=${TEST_GID}" \
+	--tmpfs /run:rw,exec,mode=0777 \
+	-e S6_YES_I_WANT_A_WORLD_WRITABLE_RUN_BECAUSE_KUBERNETES=1 \
 	-p "127.0.0.1:${PORT_C}:8080" \
 	-v "${WORK}/c/config:/config" \
 	-v "${WORK}/c/downloads:/downloads" \
 	-e PUID=9999 -e PGID=9999 \
 	"${IMAGE}" >/dev/null 2>&1; then
-	if wait_healthy qbt-smoke-c; then
+	if wait_healthy qbt-smoke-c "${PORT_C}"; then
 		pass "非 root 启动可用"
 		chk "运行进程 uid" "$(proc_uid qbt-smoke-c)" "${TEST_UID}"
 		if logs_contain qbt-smoke-c "已被忽略"; then
@@ -283,7 +292,7 @@ mkdir -p "${WORK}/d/config" "${WORK}/d/downloads"
 	-e WEBUI_PORT="${WEBUI_PORT_D}" \
 	"${IMAGE}" >/dev/null
 
-if wait_healthy qbt-smoke-d; then
+if wait_healthy qbt-smoke-d "${PORT_D}"; then
 	pass "容器在非默认端口上进入 healthy"
 
 	# 直接在宿主的挂载目录里读配置，避免在 sh -c 里嵌套转义
@@ -326,7 +335,7 @@ fi
 # -----------------------------------------------------------------------------
 # 用例 E：未勾选「对不完整的 Torrent 使用另一个路径」
 #
-#  旧版 cont-init.d/20-downloads 会无条件 mkdir，导致 WebUI 里明明没勾选，
+#  旧版启动脚本会无条件 mkdir，导致 WebUI 里明明没勾选，
 #  宿主机挂载目录每次重启还是多出一个 incomplete。这里从「配置已存在且
 #  TempPathEnabled=false」的真实状态启动，再重启一次，验证两种情况下都不创建。
 # -----------------------------------------------------------------------------
@@ -350,13 +359,13 @@ EOF
 	-e WEBUI_PORT=8080 \
 	"${IMAGE}" >/dev/null
 
-if wait_healthy qbt-smoke-e; then
+if wait_healthy qbt-smoke-e "${PORT_E}"; then
 	chk "未勾选时首次启动不创建 incomplete" \
 		"$([ -e "${WORK}/e/downloads/incomplete" ] && echo yes || echo no)" "no"
 
 	"${RUNTIME}" stop qbt-smoke-e >/dev/null
 	rm -rf "${WORK}/e/downloads/incomplete"
-	if "${RUNTIME}" start qbt-smoke-e >/dev/null && wait_healthy qbt-smoke-e; then
+	if "${RUNTIME}" start qbt-smoke-e >/dev/null && wait_healthy qbt-smoke-e "${PORT_E}"; then
 		chk "未勾选时重启不创建 incomplete" \
 			"$([ -e "${WORK}/e/downloads/incomplete" ] && echo yes || echo no)" "no"
 	else

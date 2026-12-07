@@ -17,7 +17,7 @@ qBittorrent 用 `--profile=/config` 启动后，配置在 `qBittorrent/` 子目�
 | superng6 | `/config/qBittorrent/qBittorrent.conf` | `--profile=/config/qBittorrent` |
 | linuxserver | `/config/qBittorrent/qBittorrent.conf` | 同上 |
 
-`10-config` 在启动时会做一次自动迁移：
+`10-setup` 在启动时会做一次自动迁移：
 
 ```
 如果 /config/qBittorrent/qBittorrent.conf 存在

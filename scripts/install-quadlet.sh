@@ -2,15 +2,10 @@
 # =============================================================================
 #  install-quadlet.sh · 一键安装 rootless Quadlet 单元
 #
-#  用法：
-#      ./scripts/install-quadlet.sh                      # 交互式默认值
-#      ./scripts/install-quadlet.sh --image ghcr.io/me/qbittorrentee-rootless:5.2.4.10
-#      ./scripts/install-quadlet.sh --dry-run
+#  ./scripts/install-quadlet.sh --image ghcr.io/you/qbittorrentee-rootless:latest
+#  ./scripts/install-quadlet.sh --image ghcr.io/you/qbittorrentee-rootless:latest --dry-run
 #
-#  做的事：
-#      1. 建好 ~/qbt/{config,downloads}
-#      2. 渲染 quadlet 单元到 ~/.config/containers/systemd/
-#      3. systemctl --user daemon-reload && 启动
+#  目录/端口可通过环境变量覆盖：CONFIG_DIR DOWNLOADS_DIR WEBUI_PORT BT_PORT TZ
 # =============================================================================
 
 set -Eeuo pipefail
@@ -29,76 +24,79 @@ BT_PORT="${BT_PORT:-${QBT_DEFAULT_BT_PORT}}"
 TZ_VALUE="${TZ:-$(cat /etc/timezone 2>/dev/null || echo Asia/Shanghai)}"
 DRY_RUN=0
 
-die() { printf '\033[31m错误:\033[0m %s\n' "$*" >&2; exit 1; }
+die()  { printf '\033[31m错误:\033[0m %s\n' "$*" >&2; exit 1; }
 info() { printf '\033[36m==>\033[0m %s\n' "$*"; }
-sed_escape() { printf '%s' "$1" | sed 's/[&|\\]/\\&/g'; }
+esc()  { printf '%s' "$1" | sed 's/[&|\\]/\\&/g'; }
+no_ctrl() { [[ "$2" != *[[:cntrl:]]* ]] || die "$1 不能包含控制字符"; }
+port() { case "$2" in ''|*[!0-9]*) die "$1 必须是数字端口";; esac; \
+	{ [ "$2" -ge 1 ] && [ "$2" -le 65535 ]; } || die "$1 超出 1..65535：$2"; }
+
+usage() {
+	cat <<'EOF'
+用法: ./scripts/install-quadlet.sh --image <镜像> [--dry-run]
+
+  --image <镜像>  registry/repo:tag，必须全小写（短名会去掉 AutoUpdate=registry）
+  --dry-run       只打印将写入的单元，不做任何修改
+  -h, --help      显示本帮助
+EOF
+}
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
-		--image)   IMAGE="${2:?}"; shift 2 ;;
+		--image)   [[ -n "${2:-}" ]] || die "--image 需要参数"; IMAGE="$2"; shift 2 ;;
 		--dry-run) DRY_RUN=1; shift ;;
-		-h|--help) sed -n '3,14p' "$0"; exit 0 ;;
+		-h|--help) usage; exit 0 ;;
 		*) die "未知参数：$1" ;;
 	esac
 done
 
-[[ -n "${IMAGE}" ]] || die "请用 --image 指定镜像，例如 --image ghcr.io/you/qbittorrentee-rootless:latest"
+[[ -n "${IMAGE}" ]] || die "请用 --image 指定镜像，例如 ghcr.io/you/qbittorrentee-rootless:latest"
 [[ "$(id -u)" -ne 0 ]] || die "请以普通用户运行（rootless），不要用 sudo"
 
-# 镜像仓库名必须全小写，否则 docker/podman 直接报
-#   invalid reference format / repository name must be lowercase
-# 这个错误在单元启动时才暴露，很难联想到是大小写问题，所以这里先拦住。
-case "${IMAGE%%:*}" in
+no_ctrl "IMAGE" "${IMAGE}"
+no_ctrl "CONFIG_DIR" "${CONFIG_DIR}"
+no_ctrl "DOWNLOADS_DIR" "${DOWNLOADS_DIR}"
+no_ctrl "TZ" "${TZ_VALUE}"
+port "WEBUI_PORT" "${WEBUI_PORT}"
+port "BT_PORT" "${BT_PORT}"
+[[ "${IMAGE}" != *[[:space:]]* ]] || die "镜像名不能包含空白"
+[[ -n "${TZ_VALUE}" ]] || die "TZ 不能为空"
+[[ "${TZ_VALUE}" != *[[:space:]]* ]] || die "TZ 不能包含空白"
+
+# 镜像仓库名必须全小写（tag 除外）
+ref="${IMAGE%:*}"
+case "${ref}" in
 	*[A-Z]*) die "镜像名不能含大写字母：${IMAGE}
-  OCI 规范要求仓库名为小写。请改成 $(printf '%s' "${IMAGE}" | tr '[:upper:]' '[:lower:]')" ;;
+  OCI 规范要求仓库名为小写，请改成 $(printf '%s' "${ref}" | tr '[:upper:]' '[:lower:]'):${IMAGE##*:}" ;;
 esac
 
 TEMPLATE="${ROOT}/quadlet/${UNIT_NAME}"
 [[ -r "${TEMPLATE}" ]] || die "找不到模板：${TEMPLATE}"
 
-# podman 的 AutoUpdate=registry 要求镜像是「全限定引用」（含 registry/repo）。
-# 本地构建的短名（qbittorrentee:dev）会让单元直接启动失败：
-#   Error: short name: auto updates require fully-qualified image reference
-# 所以短名时自动去掉 AutoUpdate，并明确告知。
+# podman 的 AutoUpdate=registry 要求全限定引用；短名时去掉这一行
 DROP_AUTOUPDATE=0
 case "${IMAGE}" in
 	*/*) : ;;
 	*)   DROP_AUTOUPDATE=1 ;;
 esac
 
-info "镜像：${IMAGE}"
-info "配置：${CONFIG_DIR}"
-info "下载：${DOWNLOADS_DIR}"
-info "端口：WebUI ${WEBUI_PORT} / BT ${BT_PORT}"
-if [[ "${DROP_AUTOUPDATE}" -eq 1 ]]; then
-	info "注意：${IMAGE} 不是全限定镜像名，已去掉 AutoUpdate=registry"
-fi
-
-mkdir -p "${CONFIG_DIR}" "${DOWNLOADS_DIR}" "${UNIT_DIR}"
-
-IMAGE_ESC="$(sed_escape "${IMAGE}")"
-WEBUI_PORT_ESC="$(sed_escape "${WEBUI_PORT}")"
-BT_PORT_ESC="$(sed_escape "${BT_PORT}")"
-TZ_VALUE_ESC="$(sed_escape "${TZ_VALUE}")"
-CONFIG_DIR_ESC="$(sed_escape "${CONFIG_DIR}")"
-DOWNLOADS_DIR_ESC="$(sed_escape "${DOWNLOADS_DIR}")"
-
 rendered="$(
 	sed \
-		-e "s|ghcr.io/kashwan/qbittorrentee-rootless:latest|${IMAGE_ESC}|" \
-		-e "s|^Environment=WEBUI_PORT=.*|Environment=WEBUI_PORT=${WEBUI_PORT_ESC}|" \
-		-e "s|^Environment=BT_PORT=.*|Environment=BT_PORT=${BT_PORT_ESC}|" \
-		-e "s|^Environment=TZ=.*|Environment=TZ=${TZ_VALUE_ESC}|" \
-		-e "s|^PublishPort=8080:8080$|PublishPort=${WEBUI_PORT_ESC}:${WEBUI_PORT_ESC}|" \
-		-e "s|^PublishPort=6881:6881$|PublishPort=${BT_PORT_ESC}:${BT_PORT_ESC}|" \
-		-e "s|^PublishPort=6881:6881/udp$|PublishPort=${BT_PORT_ESC}:${BT_PORT_ESC}/udp|" \
-		-e "s|^Volume=%h/qbt/config:/config:Z|Volume=${CONFIG_DIR_ESC}:/config:Z|" \
-		-e "s|^Volume=%h/qbt/downloads:/downloads:Z|Volume=${DOWNLOADS_DIR_ESC}:/downloads:Z|" \
+		-e "s|^Image=.*|Image=$(esc "${IMAGE}")|" \
+		-e "s|^Environment=WEBUI_PORT=.*|Environment=WEBUI_PORT=$(esc "${WEBUI_PORT}")|" \
+		-e "s|^Environment=BT_PORT=.*|Environment=BT_PORT=$(esc "${BT_PORT}")|" \
+		-e "s|^Environment=TZ=.*|Environment=TZ=$(esc "${TZ_VALUE}")|" \
+		-e "s|^PublishPort=8080:8080$|PublishPort=$(esc "${WEBUI_PORT}"):$(esc "${WEBUI_PORT}")|" \
+		-e "s|^PublishPort=6881:6881$|PublishPort=$(esc "${BT_PORT}"):$(esc "${BT_PORT}")|" \
+		-e "s|^PublishPort=6881:6881/udp$|PublishPort=$(esc "${BT_PORT}"):$(esc "${BT_PORT}")/udp|" \
+		-e "s|^Volume=%h/qbt/config:/config:Z|Volume=$(esc "${CONFIG_DIR}"):/config:Z|" \
+		-e "s|^Volume=%h/qbt/downloads:/downloads:Z|Volume=$(esc "${DOWNLOADS_DIR}"):/downloads:Z|" \
 		"${TEMPLATE}"
 )"
 
 if [[ "${DROP_AUTOUPDATE}" -eq 1 ]]; then
 	rendered="$(printf '%s\n' "${rendered}" | sed '/^AutoUpdate=registry$/d')"
+	info "注意：${IMAGE} 不是全限定镜像名，已去掉 AutoUpdate=registry"
 fi
 
 if [[ "${DRY_RUN}" -eq 1 ]]; then
@@ -107,7 +105,8 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
 	exit 0
 fi
 
-printf '%s\n' "${rendered}" > "${UNIT_DIR}/${UNIT_NAME}"
+mkdir -p "${CONFIG_DIR}" "${DOWNLOADS_DIR}" "${UNIT_DIR}"
+printf '%s\n' "${rendered}" >"${UNIT_DIR}/${UNIT_NAME}"
 info "已写入 ${UNIT_DIR}/${UNIT_NAME}"
 
 systemctl --user daemon-reload

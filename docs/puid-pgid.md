@@ -2,7 +2,7 @@
 
 ## 1. 先厘清一件事：容器里没有"用户"，只有 uid
 
-Linux 的内核权限判断只看 **uid/gid 数字**，不看用户名。镜像里 `/etc/passwd` 的 `abc` 只是
+Linux 的内核权限判断只看 **uid/gid 数字**，不看用户名。镜像里 `/etc/passwd` 的用户名（如 `qbt`）只是
 给 `ls`、`ps` 这类工具做数字→名字的翻译。
 
 所以 PUID/PGID 的本质是：
@@ -175,18 +175,17 @@ podman unshare chown -R 1000:1000 /srv/qbt/downloads
         │
         └──► 写 /run/qbittorrentee/state.env
                    │
-                   ├─ 10-config     建目录、落配置、装搜索插件、chown（rootless 跳过）、以真实身份试写
-                   ├─ 20-downloads  下载目录属主策略（none/dir/recursive，rootless 恒为 none）
+                   ├─ 10-setup      建目录、落配置、装插件、chown、下载目录策略、以真实身份试写
                    └─ services.d/qbittorrent/run   umask + 降权 + exec qbittorrent-nox
 ```
 
 几个刻意的细节：
 
 - **rootless 下完全不 chown**：`00-identity` 判定出 `rootless` 且运行身份为 uid 0 时写
-  `QBT_SKIP_CHOWN=1`，10-config / 20-downloads 一律不动属主。这是「属主天然正确」的落地方式，
+  `QBT_SKIP_CHOWN=1`，10-setup 一律不动属主。这是「属主天然正确」的落地方式，
   也避免误改历史遗留的 subuid 属主文件。
-- **不递归 chown 整个 `/config`**：先 `find ... ! -user ! -group -print -quit` 做快路径，
-  全部一致时只做一次 stat 遍历，不会在几千个 resume 文件上耗时间。
+- **不做多余的 chown**：只执行一次 `find ... ! -user ! -group -exec chown +`；
+  全部一致时不会调用 chown，也不会额外遍历一遍。
 - **不改用户的账号密码/家目录**：复用已有相同 uid 的账号，只校正主组，避免 `usermod -u` 触发大规模 chown。
 - **失败要早**：写不进 `/config/qBittorrent/config` 直接退出码非 0 + 明确建议，
   而不是让 qBittorrent 在启动 3 秒后报一个看不懂的错。

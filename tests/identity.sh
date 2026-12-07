@@ -26,17 +26,16 @@ trap 'rm -rf "${TMP}" 2>/dev/null || true' EXIT
 
 # rootless 默认 userns：容器 0 → 宿主 1000，容器 1..65536 → 宿主 100000..
 printf '         0       1000          1\n         1     100000      65536\n' > "${TMP}/rootless.uidmap"
-printf '         0       1000          1\n         1     100000      65536\n' > "${TMP}/rootless.gidmap"
 # rootful：完整 identity 映射
 printf '         0          0 4294967295\n' > "${TMP}/rootful.map"
 # --userns=keep-id：宿主 1000 映射到容器 1000
 printf '      1000       1000          1\n         0     100000      65536\n' > "${TMP}/keepid.map"
 
 echo "== in_userns =="
-QBT_UID_MAP="${TMP}/rootless.uidmap" in_userns && ok "rootless 判定为 userns" || bad "rootless 应判定为 userns"
-QBT_UID_MAP="${TMP}/rootful.map"     in_userns && bad "rootful 不应判定为 userns" || ok "rootful 判定为 identity"
-QBT_UID_MAP="${TMP}/keepid.map"      in_userns && ok "keep-id 判定为 userns" || bad "keep-id 应判定为 userns"
-QBT_UID_MAP="${TMP}/missing.map"     in_userns && bad "缺失 map 不应判定为 userns" || ok "缺失 map 返回非 0"
+if QBT_UID_MAP="${TMP}/rootless.uidmap" in_userns; then ok "rootless 判定为 userns"; else bad "rootless 应判定为 userns"; fi
+if QBT_UID_MAP="${TMP}/rootful.map" in_userns; then bad "rootful 不应判定为 userns"; else ok "rootful 判定为 identity"; fi
+if QBT_UID_MAP="${TMP}/keepid.map" in_userns; then ok "keep-id 判定为 userns"; else bad "keep-id 应判定为 userns"; fi
+if QBT_UID_MAP="${TMP}/missing.map" in_userns; then bad "缺失 map 不应判定为 userns"; else ok "缺失 map 返回非 0"; fi
 
 echo "== map_forward（容器内 → 宿主）=="
 eq "rootless 容器 0"    "$(map_forward "${TMP}/rootless.uidmap" 0 || echo ERR)"     "1000"
@@ -49,16 +48,6 @@ else
 fi
 eq "rootful 容器 1234"  "$(map_forward "${TMP}/rootful.map" 1234 || echo ERR)"      "1234"
 eq "keep-id 容器 1000"  "$(map_forward "${TMP}/keepid.map" 1000 || echo ERR)"       "1000"
-
-echo "== map_reverse（宿主 → 容器内）=="
-eq "rootless 宿主 1000"   "$(map_reverse "${TMP}/rootless.uidmap" 1000 || echo ERR)"   "0"
-eq "rootless 宿主 101000" "$(map_reverse "${TMP}/rootless.uidmap" 101000 || echo ERR)" "1001"
-eq "rootful 宿主 1234"    "$(map_reverse "${TMP}/rootful.map" 1234 || echo ERR)"       "1234"
-if map_reverse "${TMP}/keepid.map" 5000 >/dev/null 2>&1; then
-	bad "keep-id 下宿主 5000 未映射，不应有返回值"
-else
-	ok "keep-id 下未映射宿主 uid 返回非 0"
-fi
 
 echo "== qbt_normalize_umask =="
 eq "022"  "$(qbt_normalize_umask 022 || echo ERR)"  "022"

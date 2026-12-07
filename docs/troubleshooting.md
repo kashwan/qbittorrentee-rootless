@@ -44,9 +44,10 @@ podman inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}
 # A. 去掉 --user，让容器以 root 启动（rootless 下容器 root 就是宿主上的你）
 podman run -e PUID=0 -e PGID=0 ...
 
-# B. 坚持非 root，必须给 /run 挂一个 uid 正确的 tmpfs
+# B. 坚持非 root，给 /run 挂一个可写 tmpfs（s6 需要官方 K8s 开关）
 podman run --user "$(id -u):$(id -g)" \
-  --tmpfs "/run:rw,exec,mode=0755,uid=$(id -u),gid=$(id -g)" ...
+  --tmpfs /run:rw,exec,mode=0777 \
+  -e S6_YES_I_WANT_A_WORLD_WRITABLE_RUN_BECAUSE_KUBERNETES=1 ...
 ```
 
 容器内的 `docker-entrypoint.sh` 会在启动前探测这一点，并直接打印上面两条命令（不会再让你
@@ -57,11 +58,14 @@ podman run --user "$(id -u):$(id -g)" \
 只读根文件系统 + 可写 `/run` 是受支持的组合：
 
 ```bash
-podman run --read-only --tmpfs /run:rw,exec,mode=0755 \
+podman run --read-only --tmpfs /run:rw,exec,mode=0755 -e S6_READ_ONLY_ROOT=1 \
   -v ~/qbt/config:/config:Z -v ~/qbt/downloads:/downloads:Z <镜像>
 ```
 
-### 1.3 日志停在 `cont-init.d/10-config`，报「无法写入 /config/...」
+默认 `PUID=1000` 的 `qbt` 账号已在镜像内预置，只读根下可直接用；自定义
+`PUID/PGID` 需要写 `/etc/passwd`，只读根下不支持（`PUID=0` 或默认账号除外）。
+
+### 1.3 日志停在 `cont-init.d/10-setup`，报「无法写入 /config/...」
 
 **原因**：容器内运行身份对 `/config` 没有写权限。常见于：
 
@@ -212,10 +216,11 @@ sudo sysctl -w net.ipv4.ip_unprivileged_port_start=1024
 | `Error: short name: auto updates require fully-qualified image reference` | `Image=` 用了短名，但写了 `AutoUpdate=registry` | 改成 `ghcr.io/...` 全限定引用，或删掉 `AutoUpdate=registry` |
 | `Error: invalid reference format` / `repository name must be lowercase` | 镜像名里含大写字母 | 全部改成小写 |
 | 单元跑起来但立刻退出 | `TimeoutStopSec` 太小 / 环境变量写错 | `journalctl --user -u qbittorrentee -n 100` |
-| `podman auto-update` 说镜像「已更新」，但版本号没变、上游也没发新版 | CI 把「标签已存在」误判成「不存在」→ 每 6 小时重建并覆盖 `latest`（2026-11 已修复：`-X HEAD` 的退出码拼接 + 清单 media type 内容协商） | 拉最新一次构建；确认 `latest` 的 digest 不再随时间漂移 |
+| `podman auto-update` 说镜像「已更新」，但上游没发新版 | 历史 CI 误判会在定时任务里重建（2026-11 已修复）；此外 `push` 到 main 也会正常重建同一版本 | 比对 digest；确认 schedule 空跑不再改变 `latest` |
 
-> **判断「镜像是真更新还是被重建」**：比对不可变标签与移动标签的 digest。
-> 两者一致说明内容同步；`5.2.4.10` 的 digest 变了而版本号没变，说明是被重建覆盖了。
+> **判断「镜像是真更新还是被重建」**：比对版本标签与移动标签的 digest。
+> 两者一致说明内容同步；版本标签的 digest 变了而版本号没变，说明该版本被仓库代码重建覆盖了
+> （`push` 到 main 的正常行为，不是上游发版）。
 >
 > ```bash
 > skopeo inspect --format '{{.Digest}}' docker://ghcr.io/kashwan/qbittorrentee-rootless:5.2.4.10
@@ -254,8 +259,8 @@ sudo sysctl -w net.ipv4.ip_unprivileged_port_start=1024
 4. **改了 `cont-init.d` 脚本但忘了 `chmod +x`**。s6 只执行可执行文件；Dockerfile 里统一
    `chmod 0755`，自己加的脚本要自己处理。
 5. **脚本读不到 `-e` 变量**。s6-overlay v3 的 stage1 会用干净环境重新 exec，`-e` 变量落在
-   `/run/s6/container_environment/`。脚本里必须先
-   `. /usr/local/bin/qbt-lib.sh && qbt_load_container_env`。详见 [s6-overlay.md](s6-overlay.md) 第 4 节。
+   `/run/s6/container_environment/`。自定义脚本的 shebang 要写
+   `#!/usr/bin/with-contenv sh`（本镜像所有 s6 脚本都这么做）。详见 [s6-overlay.md](s6-overlay.md) 第 4 节。
 6. **改了 `docker-compose.yml` 的端口但没改容器内端口**。见 3.1。
 7. **Quadlet 改了文件但没 `daemon-reload`**。Quadlet 只在 reload 时重新生成 service 单元。
 
